@@ -67,31 +67,15 @@ It uses the same instance layout (`mmc-pack.json`) as Prism Launcher and MultiMC
 
 ## Installation
 
-### Flatpak
+### Flatpak (Recommended)
 
-Obelisk is built against the GNOME 50 runtime.
+Download the latest `.flatpak` bundle from the [GitHub Releases](https://github.com/irelandqlan/obelisk/releases/latest) page and install it (requires Flathub for the `org.gnome.Platform//50` runtime, which Flatpak will pull automatically):
 
 ```bash
-# Install runtimes
-flatpak install flathub org.gnome.Platform//50 org.gnome.Sdk//50 org.freedesktop.Sdk.Extension.rust-stable//25.08
-
-# Build and install locally
-flatpak-builder --user --install --force-clean build-dir flatpak/io.github.irelandqlan.Obelisk.yaml
-
-# Run
-flatpak run io.github.irelandqlan.Obelisk
+flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak install io.github.irelandqlan.Obelisk.flatpak
 ```
 
 ### Native
 
-You will need development headers for GTK4, Libadwaita, OpenSSL, plus `tar` and `unzip`.
-
-```bash
-# On Debian / Ubuntu
-sudo apt install build-essential pkg-config libssl-dev libgtk-4-dev libadwaita-1-dev unzip tar
-
-# Build and run
-cargo run --release
-```
-
-Detailed dependency lists for Fedora, Arch, and offline bundle creation are in [INSTALL.md](docs/INSTALL.md).
+See [INSTALL.md](docs/INSTALL.md) for dependencies and instructions on building from source.
