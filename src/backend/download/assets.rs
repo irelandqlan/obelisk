@@ -461,6 +461,69 @@ pub fn scan_assets(
         }
     }
 
+    // Scan Bedrock Edition (GDK) storage: runtimes, versions, and shared prefix
+    let bedrock_dir = data_path.join("bedrock");
+    if bedrock_dir.exists() {
+        let mut bedrock_groups = Vec::new();
+        for (sub_name, label) in [
+            ("runtimes", "GDK-Proton / WineGDK Runtimes"),
+            ("versions", "Bedrock GDK Versions"),
+            ("prefix", "Shared Wine Prefix"),
+        ] {
+            let sub_path = bedrock_dir.join(sub_name);
+            if !sub_path.exists() {
+                continue;
+            }
+            let mut entries = Vec::new();
+            if sub_name == "prefix" {
+                let sz = dir_size(&sub_path);
+                if sz > 0 {
+                    entries.push(AssetEntry {
+                        name: "Shared Bedrock Prefix".to_string(),
+                        size: sz,
+                        path: sub_path.clone(),
+                    });
+                }
+            } else if let Ok(read_dir) = fs::read_dir(&sub_path) {
+                for entry in read_dir.flatten() {
+                    let p = entry.path();
+                    let sz = dir_size(&p);
+                    if sz > 0 {
+                        let name = p
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or("unknown")
+                            .to_string();
+                        entries.push(AssetEntry {
+                            name,
+                            size: sz,
+                            path: p,
+                        });
+                    }
+                }
+            }
+            entries.sort_by_key(|b| std::cmp::Reverse(b.size));
+            let total: u64 = entries.iter().map(|e| e.size).sum();
+            if total > 0 {
+                bedrock_groups.push(AssetGroup {
+                    name: label.to_string(),
+                    entries,
+                    total_size: total,
+                });
+            }
+        }
+        let bedrock_total: u64 = bedrock_groups.iter().map(|g| g.total_size).sum();
+        if bedrock_total > 0 {
+            grand_total += bedrock_total;
+            categories.push(AssetCategory {
+                name: "Bedrock Edition (GDK)".to_string(),
+                icon: "applications-games-symbolic",
+                groups: bedrock_groups,
+                total_size: bedrock_total,
+            });
+        }
+    }
+
     categories.sort_by_key(|b| std::cmp::Reverse(b.total_size));
     AssetScanResult {
         categories,

@@ -1,3 +1,4 @@
+use crate::backend::auth::bedrock::BedrockAccount;
 use crate::backend::auth::microsoft::Account;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -24,6 +25,10 @@ pub enum SortBy {
 #[serde(default)]
 pub struct Config {
     pub instances_path: Option<PathBuf>,
+    #[serde(default)]
+    pub bedrock_instances_path: Option<PathBuf>,
+    #[serde(default)]
+    pub bedrock_runtime_path: Option<PathBuf>,
     #[serde(alias = "fallback_data_path")]
     pub shared_data_path: Option<PathBuf>,
     pub minecraft_data_path: PathBuf,
@@ -34,6 +39,10 @@ pub struct Config {
     #[serde(default)]
     pub accounts: Vec<Account>,
     pub active_account_uuid: Option<String>,
+    #[serde(default)]
+    pub bedrock_accounts: Vec<BedrockAccount>,
+    #[serde(default)]
+    pub active_bedrock_account_xuid: Option<String>,
     /// Path to the global default instance icon image.
     #[serde(default)]
     pub default_instance_icon: Option<PathBuf>,
@@ -54,6 +63,8 @@ impl Default for Config {
 
         Self {
             instances_path: None,
+            bedrock_instances_path: None,
+            bedrock_runtime_path: None,
             shared_data_path: None,
             minecraft_data_path: mc_data,
             java_path: Some(PathBuf::from("java")),
@@ -62,6 +73,8 @@ impl Default for Config {
             microsoft_client_id: None,
             accounts: Vec::new(),
             active_account_uuid: None,
+            bedrock_accounts: Vec::new(),
+            active_bedrock_account_xuid: None,
             default_instance_icon: None,
             total_playtime: 0,
             preferred_view_type: PreferredViewType::default(),
@@ -80,6 +93,24 @@ pub fn is_portal_path(path: &Path) -> bool {
 impl Config {
     pub fn default_instances_dir() -> PathBuf {
         Self::get_data_dir().join("instances")
+    }
+
+    pub fn default_bedrock_instances_dir() -> PathBuf {
+        Self::get_data_dir().join("bedrock_instances")
+    }
+
+    pub fn default_bedrock_data_dir() -> PathBuf {
+        Self::get_data_dir().join("bedrock")
+    }
+
+    pub fn effective_bedrock_instances_dir(&self) -> PathBuf {
+        self.bedrock_instances_path
+            .clone()
+            .unwrap_or_else(Self::default_bedrock_instances_dir)
+    }
+
+    pub fn bedrock_data_dir(&self) -> PathBuf {
+        self.minecraft_data_path.join("bedrock")
     }
 
     pub fn get_data_dir() -> PathBuf {

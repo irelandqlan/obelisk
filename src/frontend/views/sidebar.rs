@@ -13,11 +13,18 @@ pub enum SidebarInput {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SidebarPage {
     Library,
+    BedrockLibrary,
     Discover,
     Accounts,
     Playtime,
     Assets,
     InstanceDetails,
+}
+
+impl SidebarPage {
+    pub fn is_library(&self) -> bool {
+        matches!(self, SidebarPage::Library | SidebarPage::BedrockLibrary)
+    }
 }
 
 #[derive(Debug)]
@@ -95,9 +102,12 @@ impl SidebarList {
         }
         self.rows.clear();
 
-        // 1. Navigation Group
+        // 1. Java Edition Group
+        let java_header = self.create_section_header("Java Edition", false);
+        self.list_box.append(&java_header);
+
         let library_row =
-            self.create_nav_row(SidebarPage::Library, "My Library", "folder-open-symbolic");
+            self.create_nav_row(SidebarPage::Library, "Library", "folder-open-symbolic");
         self.list_box.append(&library_row);
         self.rows.insert(SidebarPage::Library, library_row);
 
@@ -106,13 +116,28 @@ impl SidebarList {
         self.list_box.append(&discover_row);
         self.rows.insert(SidebarPage::Discover, discover_row);
 
-        // 2. Management Group
+        // 2. Bedrock Edition Group
+        let bedrock_header = self.create_section_header("Bedrock Edition", true);
+        self.list_box.append(&bedrock_header);
+
+        let bedrock_library_row = self.create_nav_row(
+            SidebarPage::BedrockLibrary,
+            "Library",
+            "applications-games-symbolic",
+        );
+        self.list_box.append(&bedrock_library_row);
+        self.rows
+            .insert(SidebarPage::BedrockLibrary, bedrock_library_row);
+
+        // 3. Shared Management Group
+        let shared_header = self.create_section_header("General", true);
+        self.list_box.append(&shared_header);
+
         let accounts_row = self.create_nav_row(
             SidebarPage::Accounts,
             "Accounts",
             "org.gnome.Settings-users-symbolic",
         );
-        accounts_row.add_css_class("group-start");
         self.list_box.append(&accounts_row);
         self.rows.insert(SidebarPage::Accounts, accounts_row);
 
@@ -162,6 +187,29 @@ impl SidebarList {
             });
 
         self.update_selection();
+    }
+
+    fn create_section_header(&self, title: &str, with_separator: bool) -> gtk::ListBoxRow {
+        let row = gtk::ListBoxRow::builder()
+            .activatable(false)
+            .selectable(false)
+            .build();
+        if with_separator {
+            row.add_css_class("group-start");
+        }
+
+        let label = gtk::Label::builder()
+            .label(title)
+            .halign(gtk::Align::Start)
+            .margin_start(12)
+            .margin_end(12)
+            .margin_top(if with_separator { 14 } else { 8 })
+            .margin_bottom(4)
+            .css_classes(vec!["caption-heading".to_string(), "dim-label".to_string()])
+            .build();
+
+        row.set_child(Some(&label));
+        row
     }
 
     fn create_nav_row(&self, _page: SidebarPage, title: &str, icon_name: &str) -> gtk::ListBoxRow {

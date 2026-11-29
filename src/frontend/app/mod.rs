@@ -232,8 +232,9 @@ impl SimpleComponent for AppModel {
                                                     SidebarPage::Library => if let Some(ref folder) = model.current_folder {
                                                         folder
                                                     } else {
-                                                        "Library"
+                                                        "Java Library"
                                                     },
+                                                    SidebarPage::BedrockLibrary => "Bedrock Library",
                                                     SidebarPage::Discover => if model.discover_details_open {
                                                         &model.discover_details_title
                                                     } else {
@@ -258,8 +259,9 @@ impl SimpleComponent for AppModel {
                                                     SidebarPage::Library => if model.current_folder.is_some() {
                                                         "Group Folder"
                                                     } else {
-                                                        ""
+                                                        "Java Edition"
                                                     },
+                                                    SidebarPage::BedrockLibrary => "Bedrock Edition (Windows GDK)",
                                                     SidebarPage::Discover => if model.discover_details_open {
                                                         "Modrinth Modpack"
                                                     } else {
@@ -297,7 +299,7 @@ impl SimpleComponent for AppModel {
 
                                     pack_start = &gtk::Button {
                                         #[watch]
-                                        set_visible: model.active_sidebar_page == SidebarPage::InstanceDetails || (model.active_sidebar_page == SidebarPage::Assets && model.active_asset_subpage.is_some()) || (model.active_sidebar_page == SidebarPage::Discover && model.discover_details_open) || (model.active_sidebar_page == SidebarPage::Library && model.current_folder.is_some()),
+                                        set_visible: model.active_sidebar_page == SidebarPage::InstanceDetails || (model.active_sidebar_page == SidebarPage::Assets && model.active_asset_subpage.is_some()) || (model.active_sidebar_page == SidebarPage::Discover && model.discover_details_open) || (model.active_sidebar_page.is_library() && model.current_folder.is_some()),
                                         set_icon_name: "go-previous-symbolic",
                                         set_tooltip_text: Some("Go back"),
                                         connect_clicked => AppMsg::GoBack,
@@ -316,7 +318,7 @@ impl SimpleComponent for AppModel {
                                     // 1. Refresh (always positioned directly adjacent to window controls)
                                     pack_end = &gtk::Button {
                                         #[watch]
-                                        set_visible: model.active_sidebar_page == SidebarPage::Library,
+                                        set_visible: model.active_sidebar_page.is_library(),
                                         set_icon_name: "view-refresh-symbolic",
                                         set_tooltip_text: Some("Reload all instances from disk"),
                                         connect_clicked => AppMsg::RefreshInstances,
@@ -368,7 +370,7 @@ impl SimpleComponent for AppModel {
                                     // 3. Layout & Sort SplitButton (Library)
                                     pack_end = &adw::SplitButton {
                                         #[watch]
-                                        set_visible: model.active_sidebar_page == SidebarPage::Library && !model.is_narrow,
+                                        set_visible: model.active_sidebar_page.is_library() && !model.is_narrow,
                                         #[watch]
                                         set_icon_name: if model.overview_layout == LayoutMode::Grid {
                                             "view-list-symbolic"
@@ -448,7 +450,7 @@ impl SimpleComponent for AppModel {
                                     // 5. Add new instance or group (Library)
                                     pack_end = &gtk::MenuButton {
                                         #[watch]
-                                        set_visible: model.active_sidebar_page == SidebarPage::Library && !model.is_narrow,
+                                        set_visible: model.active_sidebar_page.is_library() && !model.is_narrow,
                                         set_icon_name: "list-add-symbolic",
                                         set_tooltip_text: Some("Add instance or group"),
                                         #[wrap(Some)]
@@ -568,6 +570,8 @@ impl SimpleComponent for AppModel {
 
                                                 #[name = "editor_tab"]
                                                 add_titled_with_icon[Some("editor"), "Editor", "document-edit-symbolic"] = &adw::Bin {
+                                                    #[watch]
+                                                    set_visible: !model.is_selected_bedrock(),
                                                     set_tooltip_text: Some("Edit instance files and configuration"),
                                                     #[wrap(Some)]
                                                     set_child = model.instance_editor_tab.widget(),
@@ -594,7 +598,7 @@ impl SimpleComponent for AppModel {
 
                                         #[watch]
                                         set_visible_child_name: match model.active_sidebar_page {
-                                            SidebarPage::Library => "library",
+                                            SidebarPage::Library | SidebarPage::BedrockLibrary => "library",
                                             SidebarPage::Discover => "discover",
                                             SidebarPage::Accounts => "accounts",
                                             SidebarPage::Playtime => "playtime",
@@ -606,7 +610,7 @@ impl SimpleComponent for AppModel {
 
                                 add_bottom_bar = &gtk::ActionBar {
                                     #[watch]
-                                    set_revealed: model.active_sidebar_page == SidebarPage::Library && model.is_narrow,
+                                    set_revealed: model.active_sidebar_page.is_library() && model.is_narrow,
 
                                     #[name = "bottom_add_btn"]
                                     pack_end = &gtk::MenuButton {
@@ -929,6 +933,7 @@ impl SimpleComponent for AppModel {
             settings_dialog,
             setup_dialog,
             active_sidebar_page: SidebarPage::Library,
+            active_library_edition: crate::backend::instance::manager::InstanceEdition::Java,
 
             instance_summary: InstanceSummary::builder()
                 .launch((None, InstanceStatus::NotRunning))
@@ -1182,7 +1187,7 @@ impl SimpleComponent for AppModel {
                 self.handle_selected_instance_updated(updated_inst)
             }
             AppMsg::SelectInstance(index) => self.handle_select_instance(&sender, index),
-            AppMsg::AddInstance(target_group) => self.handle_add_instance(target_group),
+            AppMsg::AddInstance(target_group) => self.handle_add_instance(&sender, target_group),
             AppMsg::HeaderAddInstance => self.handle_header_add_instance(&sender),
             AppMsg::InstanceCreated(version, path, group) => {
                 self.handle_instance_created(&sender, version, path, group)
@@ -1272,6 +1277,15 @@ impl SimpleComponent for AppModel {
             AppMsg::LoginStart => self.handle_login_start(&sender),
             AppMsg::LoginDeviceCode(code, uri) => self.handle_login_device_code(code, uri),
             AppMsg::LoginResult(result) => self.handle_login_result(result),
+            AppMsg::BedrockLoginStart => self.handle_bedrock_login_start(&sender),
+            AppMsg::BedrockLoginDeviceCode(code, uri) => {
+                self.handle_bedrock_login_device_code(code, uri)
+            }
+            AppMsg::BedrockLoginResult(result) => self.handle_bedrock_login_result(result),
+            AppMsg::SwitchBedrockAccount(xuid) => self.handle_switch_bedrock_account(xuid),
+            AppMsg::RemoveBedrockAccount(xuid) => self.handle_remove_bedrock_account(xuid),
+            AppMsg::RefreshBedrockAccount(xuid) => self.handle_refresh_bedrock_account(xuid),
+            AppMsg::BedrockAccountUpdated(account) => self.handle_bedrock_account_updated(account),
             AppMsg::Logout => self.handle_logout(),
             AppMsg::SwitchTab(name) => self.handle_switch_tab(name),
             AppMsg::SetInstanceFeralGameMode(enabled) => {
@@ -1299,6 +1313,18 @@ impl SimpleComponent for AppModel {
             AppMsg::DownloadStart(raw_version, loader, loader_version) => {
                 self.handle_download_start(&sender, raw_version, loader, loader_version)
             }
+            AppMsg::BedrockDownloadStart {
+                channel,
+                version,
+                instance_runtime_override,
+                custom_game_dir,
+            } => self.handle_bedrock_download_start(
+                &sender,
+                channel,
+                version,
+                instance_runtime_override,
+                custom_game_dir,
+            ),
             AppMsg::DownloadProgress(msg) => self.handle_download_progress(&sender, msg),
             AppMsg::DownloadFinished => self.handle_download_finished(&sender),
             AppMsg::DownloadError(err) => self.handle_download_error(err),

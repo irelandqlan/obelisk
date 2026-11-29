@@ -1,6 +1,10 @@
 use crate::backend::auth::account::{
     add_account, create_offline_account, remove_account, switch_account,
 };
+use crate::backend::auth::bedrock::{
+    self as bedrock_auth, add_bedrock_account, purge_bedrock_preauth, remove_bedrock_account,
+    switch_bedrock_account, BedrockAccount,
+};
 use crate::backend::auth::microsoft::{self as auth, Account};
 use crate::backend::instance::manager::scan_instances;
 use crate::config::Config;
@@ -35,8 +39,6 @@ impl AppModel {
                             dc.user_code.clone(),
                             dc.verification_uri.clone(),
                         ));
-
-                        crate::frontend::utils::file::open_url(&dc.verification_uri);
 
                         match auth::poll_for_ms_token(
                             &client_id,
@@ -83,6 +85,8 @@ impl AppModel {
     }
 
     pub(crate) fn handle_login_device_code(&self, code: String, uri: String) {
+        crate::frontend::utils::file::open_url(&uri);
+
         let entry = gtk::Entry::builder()
             .text(&code)
             .editable(false)
@@ -209,6 +213,150 @@ impl AppModel {
 
     pub(crate) fn handle_refresh_accounts_all(&mut self, new_config: Config) {
         self.config.accounts = new_config.accounts;
+        self.config.bedrock_accounts = new_config.bedrock_accounts;
+        let _ = self.config.save();
+        self.account_view
+            .emit(AccountInput::UpdateConfig(self.config.clone()));
+    }
+
+    // ─── Bedrock / Xbox Live Auth ────────────────────────────────────────────
+
+    pub(crate) fn handle_bedrock_login_start(&mut self, sender: &ComponentSender<AppModel>) {
+        self.auth_in_progress = true;
+        let sender_clone = sender.input_sender().clone();
+        let bedrock_data_dir = self.config.bedrock_data_dir();
+
+        crate::backend::core::tasks::spawn_io(move || {
+            match bedrock_auth::start_bedrock_device_code_flow() {
+                Ok(dc) => {
+                    let _ = sender_clone.send(AppMsg::BedrockLoginDeviceCode(
+                        dc.user_code.clone(),
+                        dc.verification_uri.clone(),
+                    ));
+
+                    match bedrock_auth::poll_bedrock_ms_token(
+                        &dc.device_code,
+                        dc.interval,
+                        dc.expires_in,
+                    ) {
+                        Ok((access_token, refresh_token)) => {
+                            let res = bedrock_auth::complete_bedrock_login(
+                                &bedrock_data_dir,
+                                &access_token,
+                                &refresh_token,
+                            );
+                            let _ = sender_clone.send(AppMsg::BedrockLoginResult(res));
+                        }
+                        Err(e) => {
+                            let _ =
+                                sender_clone.send(AppMsg::BedrockLoginResult(Err(e.to_string())));
+                        }
+                    }
+                }
+                Err(e) => {
+                    let _ = sender_clone.send(AppMsg::BedrockLoginResult(Err(e.to_string())));
+                }
+            }
+        });
+    }
+
+    pub(crate) fn handle_bedrock_login_device_code(&self, code: String, uri: String) {
+        crate::frontend::utils::file::open_url(&uri);
+
+        let entry = gtk::Entry::builder()
+            .text(&code)
+            .editable(false)
+            .halign(gtk::Align::Center)
+            .width_request(200)
+            .css_classes(vec!["title-2".to_string()])
+            .build();
+
+        let dialog = adw::AlertDialog::builder()
+            .heading("Sign in with Xbox Live (Bedrock)")
+            .body(format!(
+                "A browser window has been opened.\n\nGo to:\n{}\n\nAnd enter this code below:",
+                uri
+            ))
+            .extra_child(&entry)
+            .close_response("ok")
+            .default_response("ok")
+            .build();
+
+        dialog.add_response("ok", "OK");
+        dialog.choose(
+            self.account_view.widget(),
+            None::<&gtk::gio::Cancellable>,
+            |_| {},
+        );
+
+        entry.select_region(0, -1);
+    }
+
+    pub(crate) fn handle_bedrock_login_result(&mut self, result: Result<BedrockAccount, String>) {
+        self.auth_in_progress = false;
+        match result {
+            Ok(account) => {
+                let gamertag = account.gamertag.clone();
+                add_bedrock_account(&mut self.config, account);
+                let _ = self.config.save();
+
+                self.account_view
+                    .emit(AccountInput::UpdateConfig(self.config.clone()));
+
+                let dialog = adw::AlertDialog::builder()
+                    .heading("Xbox Live Sign-In Successful")
+                    .body(format!("Signed in as {} for Bedrock Edition.", gamertag))
+                    .close_response("ok")
+                    .default_response("ok")
+                    .build();
+                dialog.add_response("ok", "OK");
+                dialog.choose(
+                    self.account_view.widget(),
+                    None::<&gtk::gio::Cancellable>,
+                    |_| {},
+                );
+            }
+            Err(err) => {
+                let dialog = adw::AlertDialog::builder()
+                    .heading("Xbox Live Sign-In Failed")
+                    .body(&err)
+                    .close_response("ok")
+                    .default_response("ok")
+                    .build();
+                dialog.add_response("ok", "OK");
+                dialog.choose(
+                    self.account_view.widget(),
+                    None::<&gtk::gio::Cancellable>,
+                    |_| {},
+                );
+            }
+        }
+    }
+
+    pub(crate) fn handle_switch_bedrock_account(&mut self, xuid: String) {
+        if switch_bedrock_account(&mut self.config, &xuid).is_ok() {
+            let _ = self.config.save();
+            self.account_view
+                .emit(AccountInput::UpdateConfig(self.config.clone()));
+            crate::frontend::toast::show_toast(&self.window, "Switched Bedrock Xbox Live account");
+        }
+    }
+
+    pub(crate) fn handle_remove_bedrock_account(&mut self, xuid: String) {
+        remove_bedrock_account(&mut self.config, &xuid);
+        purge_bedrock_preauth(&self.config.bedrock_data_dir(), &xuid);
+        let _ = self.config.save();
+        self.account_view
+            .emit(AccountInput::UpdateConfig(self.config.clone()));
+        crate::frontend::toast::show_toast(&self.window, "Bedrock account removed");
+    }
+
+    pub(crate) fn handle_refresh_bedrock_account(&mut self, xuid: String) {
+        self.account_view.emit(AccountInput::RefreshBedrockSingle(xuid));
+    }
+
+    pub(crate) fn handle_bedrock_account_updated(&mut self, account: BedrockAccount) {
+        add_bedrock_account(&mut self.config, account);
         let _ = self.config.save();
         self.account_view
             .emit(AccountInput::UpdateConfig(self.config.clone()));
