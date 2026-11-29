@@ -1,5 +1,5 @@
-use crate::backend::download::sources::{java, minecraft, modrinth};
-use crate::backend::instance::manager::ModLoader;
+use crate::backend::download::sources::{bedrock, java, minecraft, modrinth};
+use crate::backend::instance::manager::{BedrockChannel, ModLoader};
 use crate::backend::runtime::versions::RawVersion;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -46,6 +46,7 @@ pub enum DownloadedItemType {
     World,
     MinecraftComponent,
     Java,
+    Bedrock,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -107,6 +108,188 @@ impl DownloadTask for MinecraftDownloadTask {
             ctx.progress,
             ctx.item,
         )
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct BedrockSetupDownloadTask {
+    pub channel: BedrockChannel,
+    pub version: String,
+    pub bedrock_data_dir: PathBuf,
+    pub global_runtime_override: Option<PathBuf>,
+    pub instance_runtime_override: Option<PathBuf>,
+    pub custom_game_dir: Option<PathBuf>,
+}
+
+impl DownloadTask for BedrockSetupDownloadTask {
+    fn run(&self, ctx: &TaskContext) -> Result<(), String> {
+        // 1. Ensure GDK-Proton / WineGDK runtime is installed
+        let runtime_label = "GDK-Proton Runtime".to_string();
+        if crate::backend::runtime::bedrock::resolve_bedrock_runtime(
+            self.instance_runtime_override.as_deref(),
+            self.global_runtime_override.as_deref(),
+            &self.bedrock_data_dir,
+        )
+        .is_none()
+        {
+            (ctx.item)(
+                runtime_label.clone(),
+                TaskItemStatus::Pending,
+                DownloadedItemType::Bedrock,
+            );
+            (ctx.progress)("Fetching latest GDK-Proton release...".to_string(), 0.02);
+            let release = match crate::backend::runtime::bedrock::fetch_latest_gdk_proton_release() {
+                Ok(r) => r,
+                Err(e) => {
+                    (ctx.item)(
+                        runtime_label,
+                        TaskItemStatus::Failed(e.clone()),
+                        DownloadedItemType::Bedrock,
+                    );
+                    return Err(e);
+                }
+            };
+            (ctx.item)(
+                runtime_label.clone(),
+                TaskItemStatus::Running(format!("Downloading {}...", release.tag_name)),
+                DownloadedItemType::Bedrock,
+            );
+            let dl_res = crate::backend::runtime::bedrock::download_and_install_runtime(
+                &release,
+                &self.bedrock_data_dir,
+                |cur, tot, msg| {
+                    let frac = if tot > 0 { cur as f32 / tot as f32 } else { 0.0 };
+                    (ctx.progress)(msg.to_string(), 0.05 + 0.30 * frac);
+                },
+            );
+            match dl_res {
+                Ok(_) => {
+                    (ctx.item)(
+                        runtime_label,
+                        TaskItemStatus::Success,
+                        DownloadedItemType::Bedrock,
+                    );
+                }
+                Err(e) => {
+                    (ctx.item)(
+                        runtime_label,
+                        TaskItemStatus::Failed(e.clone()),
+                        DownloadedItemType::Bedrock,
+                    );
+                    return Err(e);
+                }
+            }
+        }
+
+        // 2. Check if Bedrock GDK game files already exist (custom dir or shared version cache)
+        let has_game = self
+            .custom_game_dir
+            .as_deref()
+            .and_then(crate::backend::instance::bedrock_launcher::find_bedrock_executable)
+            .is_some()
+            || crate::backend::instance::bedrock_launcher::find_bedrock_executable(
+                &crate::backend::instance::bedrock_launcher::shared_version_dir(
+                    &self.bedrock_data_dir,
+                    self.channel,
+                    &self.version,
+                ),
+            )
+            .is_some();
+
+        if has_game {
+            (ctx.progress)("Bedrock components ready.".to_string(), 1.0);
+            return Ok(());
+        }
+
+        // 3. Ensure xodus-cli is installed
+        let xodus_label = "Xodus Downloader (xodus-cli)".to_string();
+        (ctx.item)(
+            xodus_label.clone(),
+            TaskItemStatus::Pending,
+            DownloadedItemType::Bedrock,
+        );
+        let xodus_bin = match bedrock::ensure_xodus_cli(&self.bedrock_data_dir, |msg, p| {
+            (ctx.progress)(msg, 0.35 + 0.15 * p);
+        }) {
+            Ok(bin) => {
+                (ctx.item)(
+                    xodus_label,
+                    TaskItemStatus::Success,
+                    DownloadedItemType::Bedrock,
+                );
+                bin
+            }
+            Err(e) => {
+                (ctx.item)(
+                    xodus_label,
+                    TaskItemStatus::Failed(e.clone()),
+                    DownloadedItemType::Bedrock,
+                );
+                return Err(e);
+            }
+        };
+
+        // 4. Ensure Microsoft Store sign-in for Xodus
+        if !bedrock::is_xodus_signed_in(&self.bedrock_data_dir) {
+            let login_label = "Microsoft Store Sign-In (Xodus)".to_string();
+            (ctx.item)(
+                login_label.clone(),
+                TaskItemStatus::Running("Waiting for Microsoft Store sign-in...".to_string()),
+                DownloadedItemType::Bedrock,
+            );
+            (ctx.progress)(
+                "Sign in to your Microsoft account that owns Minecraft Bedrock...".to_string(),
+                0.52,
+            );
+            if let Err(e) = bedrock::run_xodus_login(&self.bedrock_data_dir, &xodus_bin) {
+                (ctx.item)(
+                    login_label,
+                    TaskItemStatus::Failed(e.clone()),
+                    DownloadedItemType::Bedrock,
+                );
+                return Err(e);
+            }
+            (ctx.item)(
+                login_label,
+                TaskItemStatus::Success,
+                DownloadedItemType::Bedrock,
+            );
+        }
+
+        // 5. Stream & unpack Bedrock GDK game files via xodus-cli
+        let game_label = format!("Minecraft Bedrock {} ({})", self.version, self.channel);
+        (ctx.item)(
+            game_label.clone(),
+            TaskItemStatus::Running("Streaming GDK package from Xbox CDN...".to_string()),
+            DownloadedItemType::Bedrock,
+        );
+        match bedrock::download_bedrock_via_xodus(
+            &self.bedrock_data_dir,
+            &xodus_bin,
+            self.channel,
+            &self.version,
+            |msg, p| {
+                (ctx.progress)(msg, 0.55 + 0.45 * p);
+            },
+        ) {
+            Ok(_) => {
+                (ctx.item)(
+                    game_label,
+                    TaskItemStatus::Success,
+                    DownloadedItemType::Bedrock,
+                );
+                (ctx.progress)("Bedrock ready to launch!".to_string(), 1.0);
+                Ok(())
+            }
+            Err(e) => {
+                (ctx.item)(
+                    game_label,
+                    TaskItemStatus::Failed(e.clone()),
+                    DownloadedItemType::Bedrock,
+                );
+                Err(e)
+            }
+        }
     }
 }
 

@@ -3,6 +3,99 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use uuid;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum InstanceEdition {
+    #[default]
+    Java,
+    Bedrock,
+}
+
+impl InstanceEdition {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            InstanceEdition::Java => "Java",
+            InstanceEdition::Bedrock => "Bedrock",
+        }
+    }
+}
+
+impl std::fmt::Display for InstanceEdition {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.as_str())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BedrockChannel {
+    #[default]
+    Stable,
+    Preview,
+}
+
+impl BedrockChannel {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            BedrockChannel::Stable => "Stable",
+            BedrockChannel::Preview => "Preview",
+        }
+    }
+}
+
+impl std::fmt::Display for BedrockChannel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.as_str())
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BedrockInstanceConfig {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub channel: BedrockChannel,
+    pub icon_key: Option<String>,
+    pub total_time_played: u64,
+    pub last_launched: Option<u64>,
+    pub runtime_override: Option<PathBuf>,
+    pub use_isolated_prefix: bool,
+    pub custom_game_dir: Option<PathBuf>,
+    pub feral_gamemode: bool,
+    pub discrete_gpu: bool,
+    pub use_wayland: bool,
+}
+
+impl Default for BedrockInstanceConfig {
+    fn default() -> Self {
+        Self {
+            id: uuid::Uuid::new_v4().to_string(),
+            name: "Bedrock Instance".to_string(),
+            version: "latest".to_string(),
+            channel: BedrockChannel::Stable,
+            icon_key: None,
+            total_time_played: 0,
+            last_launched: None,
+            runtime_override: None,
+            use_isolated_prefix: false,
+            custom_game_dir: None,
+            feral_gamemode: false,
+            discrete_gpu: false,
+            use_wayland: false,
+        }
+    }
+}
+
+pub struct CreateBedrockInstanceOptions {
+    pub name: String,
+    pub version: String,
+    pub channel: BedrockChannel,
+    pub runtime_override: Option<PathBuf>,
+    pub custom_game_dir: Option<PathBuf>,
+    pub use_isolated_prefix: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ModLoader {
     None,
@@ -121,6 +214,11 @@ pub struct WorldInfo {
 pub struct Instance {
     pub name: String,
     pub path: PathBuf,
+    pub edition: InstanceEdition,
+    pub bedrock_channel: Option<BedrockChannel>,
+    pub bedrock_runtime_override: Option<PathBuf>,
+    pub bedrock_game_dir: Option<PathBuf>,
+    pub use_isolated_prefix: bool,
     pub icon_key: Option<String>,
     pub total_time_played: u64,
     pub last_launched: Option<u64>,
@@ -546,11 +644,191 @@ pub fn scan_instances(instances_path: &Path) -> Vec<Instance> {
     instances
 }
 
+/// Returns true if the given directory is an Obelisk Bedrock instance.
+pub fn is_bedrock_instance(instance_path: &Path) -> bool {
+    instance_path.join("bedrock-instance.json").is_file()
+}
+
+pub fn read_bedrock_config(instance_path: &Path) -> Result<BedrockInstanceConfig, String> {
+    let path = instance_path.join("bedrock-instance.json");
+    let content = fs::read_to_string(&path)
+        .map_err(|e| format!("Failed to read bedrock-instance.json: {}", e))?;
+    serde_json::from_str(&content)
+        .map_err(|e| format!("Failed to parse bedrock-instance.json: {}", e))
+}
+
+pub fn write_bedrock_config(
+    instance_path: &Path,
+    cfg: &BedrockInstanceConfig,
+) -> Result<(), String> {
+    let path = instance_path.join("bedrock-instance.json");
+    let content = serde_json::to_string_pretty(cfg)
+        .map_err(|e| format!("Failed to serialize bedrock-instance.json: {}", e))?;
+    fs::write(&path, content)
+        .map_err(|e| format!("Failed to write bedrock-instance.json: {}", e))
+}
+
+pub fn scan_bedrock_instances(bedrock_instances_path: &Path) -> Vec<Instance> {
+    use rayon::prelude::*;
+    let mut instances = Vec::new();
+    if let Ok(entries) = fs::read_dir(bedrock_instances_path) {
+        let entries: Vec<_> = entries.flatten().collect();
+        instances = entries
+            .par_iter()
+            .filter_map(|entry| {
+                let path = entry.path();
+                if path.is_dir() {
+                    scan_single_bedrock_instance(&path)
+                } else {
+                    None
+                }
+            })
+            .collect();
+    }
+    instances.sort_by(|a, b| a.name.cmp(&b.name));
+    instances
+}
+
+/// Scans both Java instances (if configured) and Bedrock instances, returning a combined sorted list.
+pub fn scan_all_instances(java_path: Option<&Path>, bedrock_path: &Path) -> Vec<Instance> {
+    let mut insts = if let Some(path) = java_path {
+        scan_instances(path)
+    } else {
+        Vec::new()
+    };
+    insts.extend(scan_bedrock_instances(bedrock_path));
+    insts.sort_by(|a, b| a.name.cmp(&b.name));
+    insts
+}
+
+pub fn scan_single_bedrock_instance(instance_path: &Path) -> Option<Instance> {
+    if !is_bedrock_instance(instance_path) {
+        return None;
+    }
+    let cfg = read_bedrock_config(instance_path).ok()?;
+    let data_dir = instance_path.join("data");
+    let screenshots_dir = data_dir.join("screenshots");
+    let screenshot_count = if let Ok(entries) = fs::read_dir(&screenshots_dir) {
+        entries.flatten().filter(|e| e.path().is_file()).count()
+    } else {
+        0
+    };
+
+    Some(Instance {
+        name: cfg.name,
+        path: instance_path.to_path_buf(),
+        edition: InstanceEdition::Bedrock,
+        bedrock_channel: Some(cfg.channel),
+        bedrock_runtime_override: cfg.runtime_override,
+        bedrock_game_dir: cfg.custom_game_dir,
+        use_isolated_prefix: cfg.use_isolated_prefix,
+        icon_key: cfg.icon_key,
+        total_time_played: cfg.total_time_played,
+        last_launched: cfg.last_launched,
+        minecraft_version: Some(cfg.version),
+        mod_loader: Some(cfg.channel.as_str().to_string()),
+        components: Vec::new(),
+        mods: Vec::new(),
+        resource_packs: Vec::new(),
+        shader_packs: Vec::new(),
+        worlds: Vec::new(),
+        screenshot_count,
+        java_path: None,
+        minecraft_dir: data_dir,
+        has_mismatch: false,
+        feral_gamemode: cfg.feral_gamemode,
+        discrete_gpu: cfg.discrete_gpu,
+        zink_vulkan: false,
+        use_wayland: cfg.use_wayland,
+        id: cfg.id,
+    })
+}
+
+pub fn create_bedrock_instance(
+    bedrock_instances_path: &Path,
+    options: CreateBedrockInstanceOptions,
+) -> Result<PathBuf, String> {
+    let folder_name = options
+        .name
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect::<String>();
+
+    let folder_name = if folder_name.is_empty() {
+        "bedrock_instance".to_string()
+    } else {
+        folder_name
+    };
+
+    let mut instance_dir = bedrock_instances_path.join(&folder_name);
+    let mut counter = 1;
+    while instance_dir.exists() {
+        instance_dir = bedrock_instances_path.join(format!("{}_{}", folder_name, counter));
+        counter += 1;
+    }
+
+    fs::create_dir_all(instance_dir.join("data"))
+        .map_err(|e| format!("Failed to create Bedrock instance directory: {}", e))?;
+
+    let cfg = BedrockInstanceConfig {
+        id: uuid::Uuid::new_v4().to_string(),
+        name: options.name,
+        version: options.version,
+        channel: options.channel,
+        icon_key: None,
+        total_time_played: 0,
+        last_launched: None,
+        runtime_override: options.runtime_override,
+        use_isolated_prefix: options.use_isolated_prefix,
+        custom_game_dir: options.custom_game_dir,
+        feral_gamemode: false,
+        discrete_gpu: false,
+        use_wayland: false,
+    };
+
+    write_bedrock_config(&instance_dir, &cfg)?;
+    Ok(instance_dir)
+}
+
+pub fn set_bedrock_runtime_override(
+    instance_path: &Path,
+    runtime_path: Option<PathBuf>,
+) -> Result<(), String> {
+    let mut cfg = read_bedrock_config(instance_path)?;
+    cfg.runtime_override = runtime_path;
+    write_bedrock_config(instance_path, &cfg)
+}
+
+pub fn set_bedrock_isolated_prefix(instance_path: &Path, isolated: bool) -> Result<(), String> {
+    let mut cfg = read_bedrock_config(instance_path)?;
+    cfg.use_isolated_prefix = isolated;
+    write_bedrock_config(instance_path, &cfg)
+}
+
+pub fn set_bedrock_custom_game_dir(
+    instance_path: &Path,
+    game_dir: Option<PathBuf>,
+) -> Result<(), String> {
+    let mut cfg = read_bedrock_config(instance_path)?;
+    cfg.custom_game_dir = game_dir;
+    write_bedrock_config(instance_path, &cfg)
+}
+
 /// Rescans a single instance directory and returns the updated Instance.
 /// This is much faster than `scan_instances()` when only one instance changed.
 pub fn scan_single_instance(instance_path: &Path, full_scan: bool) -> Option<Instance> {
     if !instance_path.is_dir() {
         return None;
+    }
+
+    if is_bedrock_instance(instance_path) {
+        return scan_single_bedrock_instance(instance_path);
     }
 
     let has_mismatch =
@@ -815,6 +1093,11 @@ pub fn scan_single_instance(instance_path: &Path, full_scan: bool) -> Option<Ins
     Some(Instance {
         name,
         path: instance_path.to_path_buf(),
+        edition: InstanceEdition::Java,
+        bedrock_channel: None,
+        bedrock_runtime_override: None,
+        bedrock_game_dir: None,
+        use_isolated_prefix: false,
         icon_key,
         total_time_played,
         last_launched,
@@ -1066,6 +1349,21 @@ fn write_pack(instance_path: &Path, pack: &MmcPack) -> Result<(), String> {
 /// Updates `instance.cfg` by replacing (or inserting) a key=value pair in the
 /// [General] section. Preserves all other content.
 pub fn update_cfg_key(instance_path: &Path, key: &str, value: &str) -> Result<(), String> {
+    if is_bedrock_instance(instance_path) {
+        let mut cfg = read_bedrock_config(instance_path)?;
+        match key {
+            "name" => cfg.name = value.to_string(),
+            "lastLaunchTime" => {
+                if let Ok(ts) = value.parse::<u64>() {
+                    cfg.last_launched = Some(ts);
+                }
+            }
+            "iconKey" => cfg.icon_key = Some(value.to_string()),
+            _ => {}
+        }
+        return write_bedrock_config(instance_path, &cfg);
+    }
+
     let cfg_path = instance_path.join("instance.cfg");
     let content =
         fs::read_to_string(&cfg_path).map_err(|e| format!("Failed to read instance.cfg: {}", e))?;
@@ -1427,9 +1725,14 @@ pub fn remove_component(instance_path: &Path, uid: &str) -> Result<(), String> {
     write_pack(instance_path, &pack)
 }
 
-/// Renames the instance in instance.cfg.
+/// Renames the instance in instance.cfg (Java) or bedrock-instance.json (Bedrock).
 /// Does NOT rename the folder to avoid breaking paths/external references.
 pub fn rename_instance(instance_path: &Path, new_name: &str) -> Result<(), String> {
+    if is_bedrock_instance(instance_path) {
+        let mut cfg = read_bedrock_config(instance_path)?;
+        cfg.name = new_name.to_string();
+        return write_bedrock_config(instance_path, &cfg);
+    }
     update_cfg_key(instance_path, "name", new_name)
 }
 
@@ -1463,8 +1766,8 @@ fn make_writable_recursive(path: &Path) -> std::io::Result<()> {
 
 /// Deletes the entire instance folder.
 pub fn delete_instance(instance_path: &Path) -> Result<(), String> {
-    if !instance_path.join("instance.cfg").exists() {
-        return Err(format!("Safety check failed: The path {} does not contain an instance.cfg and may not be a valid instance.", instance_path.display()));
+    if !instance_path.join("instance.cfg").exists() && !is_bedrock_instance(instance_path) {
+        return Err(format!("Safety check failed: The path {} does not contain an instance.cfg or bedrock-instance.json and may not be a valid instance.", instance_path.display()));
     }
     
     // Ensure all directories and files are writable recursively before deletion
@@ -1486,6 +1789,16 @@ pub fn set_instance_performance_tweak(
     key: &str,
     value: bool,
 ) -> Result<(), String> {
+    if is_bedrock_instance(instance_path) {
+        let mut cfg = read_bedrock_config(instance_path)?;
+        match key {
+            "FeralGameMode" => cfg.feral_gamemode = value,
+            "DiscreteGpu" => cfg.discrete_gpu = value,
+            "UseWayland" => cfg.use_wayland = value,
+            _ => {}
+        }
+        return write_bedrock_config(instance_path, &cfg);
+    }
     update_cfg_key(instance_path, key, if value { "true" } else { "false" })
 }
 
@@ -1521,6 +1834,14 @@ pub fn update_instance_playtime(
     instance_path: &Path,
     additional_seconds: u64,
 ) -> Result<u64, String> {
+    if is_bedrock_instance(instance_path) {
+        let mut cfg = read_bedrock_config(instance_path)?;
+        cfg.total_time_played += additional_seconds;
+        let new_playtime = cfg.total_time_played;
+        write_bedrock_config(instance_path, &cfg)?;
+        return Ok(new_playtime);
+    }
+
     let cfg_path = instance_path.join("instance.cfg");
     let content =
         fs::read_to_string(&cfg_path).map_err(|e| format!("Failed to read instance.cfg: {}", e))?;

@@ -96,7 +96,7 @@ impl AppModel {
             let mut instance_data = Vec::new();
             for inst in &self.instances {
                 let playtime = manager.get_instance_playtime(&inst.id);
-                instance_data.push((inst.id.clone(), inst.name.clone(), playtime, true));
+                instance_data.push((inst.id.clone(), inst.name.clone(), playtime, true, Some(inst.edition)));
             }
             sender.input(AppMsg::PlaytimeDataReady(manager, instance_data));
             return;
@@ -113,13 +113,13 @@ impl AppModel {
             for inst in &instances {
                 seen_ids.insert(inst.id.clone());
                 let playtime = manager.get_instance_playtime(&inst.id);
-                instance_data.push((inst.id.clone(), inst.name.clone(), playtime, true));
+                instance_data.push((inst.id.clone(), inst.name.clone(), playtime, true, Some(inst.edition)));
             }
 
             // Include instances from history that are no longer on disk
             for (id, data) in &manager.instances {
                 if !seen_ids.contains(id) {
-                    instance_data.push((id.clone(), data.name.clone(), data.playtime, false));
+                    instance_data.push((id.clone(), data.name.clone(), data.playtime, false, None));
                 }
             }
 
@@ -130,7 +130,7 @@ impl AppModel {
     pub(crate) fn handle_playtime_data_ready(
         &mut self,
         manager: crate::backend::playtime::PlaytimeManager,
-        data: Vec<(String, String, u64, bool)>,
+        data: Vec<(String, String, u64, bool, Option<crate::backend::instance::manager::InstanceEdition>)>,
     ) {
         self.playtime_manager = manager.clone();
         self.playtime_view
@@ -171,7 +171,20 @@ impl AppModel {
                 }
 
                 match page {
-                    SidebarPage::Library => self.selected_instance = None,
+                    SidebarPage::Library => {
+                        self.selected_instance = None;
+                        self.active_library_edition =
+                            crate::backend::instance::manager::InstanceEdition::Java;
+                        self.overview_grid
+                            .emit(OverviewInput::SetEdition(self.active_library_edition));
+                    }
+                    SidebarPage::BedrockLibrary => {
+                        self.selected_instance = None;
+                        self.active_library_edition =
+                            crate::backend::instance::manager::InstanceEdition::Bedrock;
+                        self.overview_grid
+                            .emit(OverviewInput::SetEdition(self.active_library_edition));
+                    }
                     SidebarPage::Discover => self.selected_instance = None,
                     SidebarPage::Assets => sender.input(AppMsg::RefreshAssets),
                     SidebarPage::Playtime => sender.input(AppMsg::RefreshPlaytime),
@@ -232,7 +245,7 @@ impl AppModel {
     pub(crate) fn handle_go_back(&self, sender: &ComponentSender<AppModel>) {
         if self.active_sidebar_page == SidebarPage::InstanceDetails {
             sender.input(AppMsg::ShowOverview);
-        } else if self.active_sidebar_page == SidebarPage::Library {
+        } else if self.active_sidebar_page.is_library() {
             if self.current_folder.is_some() {
                 sender.input(AppMsg::OverviewBack);
             }
@@ -249,10 +262,15 @@ impl AppModel {
     }
 
     pub(crate) fn handle_show_overview(&mut self) {
-        self.active_sidebar_page = SidebarPage::Library;
+        let target_page = match self.active_library_edition {
+            crate::backend::instance::manager::InstanceEdition::Java => SidebarPage::Library,
+            crate::backend::instance::manager::InstanceEdition::Bedrock => {
+                SidebarPage::BedrockLibrary
+            }
+        };
+        self.active_sidebar_page = target_page;
         self.selected_instance = None;
-        self.sidebar
-            .emit(SidebarInput::SetSelected(SidebarPage::Library));
+        self.sidebar.emit(SidebarInput::SetSelected(target_page));
     }
 
     pub(crate) fn handle_set_narrow(&mut self, narrow: bool) {

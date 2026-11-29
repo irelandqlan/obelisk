@@ -107,6 +107,76 @@ impl AppModel {
         }
     }
 
+    pub(crate) fn handle_bedrock_download_start(
+        &mut self,
+        sender: &ComponentSender<AppModel>,
+        channel: crate::backend::instance::manager::BedrockChannel,
+        version: String,
+        instance_runtime_override: Option<std::path::PathBuf>,
+        custom_game_dir: Option<std::path::PathBuf>,
+    ) {
+        self.download_dialog.emit(DownloadDialogInput::Start);
+        self.download_status_bar
+            .emit(DownloadStatusBarInput::Update(
+                DownloadState::Starting,
+                true,
+            ));
+
+        let bedrock_data_dir = self.config.bedrock_data_dir();
+        let global_runtime_override = self.config.bedrock_runtime_path.clone();
+        let sender_clone = sender.input_sender().clone();
+
+        let job = crate::backend::download::manager::NetworkJob {
+            id: format!(
+                "bedrock-{}-{}-{}",
+                channel.as_str().to_lowercase(),
+                version,
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_millis()
+            ),
+            title: format!("Minecraft Bedrock {} ({})", version, channel),
+            tasks: vec![std::sync::Arc::new(
+                crate::backend::download::manager::BedrockSetupDownloadTask {
+                    channel,
+                    version: version.clone(),
+                    bedrock_data_dir,
+                    global_runtime_override,
+                    instance_runtime_override,
+                    custom_game_dir,
+                },
+            )],
+            status: crate::backend::download::manager::NetworkJobStatus::Pending,
+            log: Vec::new(),
+            items: Vec::new(),
+        };
+
+        let (tx, rx) = std::sync::mpsc::channel::<crate::backend::download::manager::DownloadMsg>();
+        crate::backend::download::manager::DOWNLOAD_QUEUE.add_job(job, tx);
+        crate::frontend::toast::show_toast(
+            &self.window,
+            format!("Queued Bedrock {} ({}) setup", version, channel),
+        );
+
+        thread::spawn(move || {
+            while let Ok(msg) = rx.recv() {
+                let is_finished = matches!(
+                    msg,
+                    crate::backend::download::manager::DownloadMsg::Finished
+                        | crate::backend::download::manager::DownloadMsg::Error(_)
+                );
+                let app_msg = AppMsg::DownloadProgress(msg);
+                if sender_clone.send(app_msg).is_err() {
+                    break;
+                }
+                if is_finished {
+                    break;
+                }
+            }
+        });
+    }
+
     pub(crate) fn handle_download_start(
         &mut self,
         sender: &ComponentSender<AppModel>,

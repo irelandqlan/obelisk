@@ -1,3 +1,4 @@
+use crate::backend::auth::bedrock::BedrockAccount;
 use crate::backend::auth::microsoft::Account;
 use crate::backend::download::manager::DownloadMsg;
 use crate::backend::instance::manager::{Instance, ModLoader};
@@ -34,7 +35,7 @@ pub enum AppMsg {
     AssetSubpageChanged(Option<String>),
     OpenPlaytime,
     RefreshPlaytime,
-    PlaytimeDataReady(PlaytimeManager, Vec<(String, String, u64, bool)>), // manager, (id, name, seconds, is_detected)
+    PlaytimeDataReady(PlaytimeManager, Vec<(String, String, u64, bool, Option<crate::backend::instance::manager::InstanceEdition>)>), // manager, (id, name, seconds, is_detected, edition)
     ConfigUpdated(Config),
     SelectInstance(usize),
     AddInstance(Option<String>),
@@ -117,6 +118,13 @@ pub enum AppMsg {
     LoginStart,
     LoginDeviceCode(String, String),
     LoginResult(Result<Account, String>),
+    BedrockLoginStart,
+    BedrockLoginDeviceCode(String, String),
+    BedrockLoginResult(Result<BedrockAccount, String>),
+    SwitchBedrockAccount(String),  // XUID
+    RemoveBedrockAccount(String),  // XUID
+    RefreshBedrockAccount(String), // XUID
+    BedrockAccountUpdated(BedrockAccount),
     Logout,
     SwitchAccount(String),               // UUID
     RemoveAccount(String),               // UUID
@@ -156,6 +164,12 @@ pub enum AppMsg {
 
     // Downloading
     DownloadStart(RawVersion, ModLoader, Option<String>),
+    BedrockDownloadStart {
+        channel: crate::backend::instance::manager::BedrockChannel,
+        version: String,
+        instance_runtime_override: Option<PathBuf>,
+        custom_game_dir: Option<PathBuf>,
+    },
     DownloadProgress(DownloadMsg),
     RemoveJob(String),
     ClearFinishedJobs,
