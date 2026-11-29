@@ -143,7 +143,8 @@ impl AppModel {
     }
 
     pub(crate) fn handle_toggle_discover_search(&mut self) {
-        self.discover_search_visible = !self.discover_search_visible;
+        let active = self.discover_search_bar.is_search_mode();
+        self.discover_search_bar.set_search_mode(!active);
     }
 
     pub(crate) fn handle_discover_search_changed(&mut self, query: String) {
@@ -162,7 +163,9 @@ impl AppModel {
             SidebarOutput::Navigate(page) => {
                 self.active_sidebar_page = page;
                 self.sidebar.emit(SidebarInput::SetSelected(page));
-                self.discover_search_visible = false;
+                if page != SidebarPage::Discover {
+                    self.discover_search_bar.set_search_mode(false);
+                }
                 if self.split_view.is_collapsed() {
                     self.split_view.set_show_sidebar(false);
                 }

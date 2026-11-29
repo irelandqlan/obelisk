@@ -843,7 +843,7 @@ impl Component for ModpackInstallDialog {
 pub enum DiscoverInput {
     LoadPopular,
     Search(String),
-    SearchResultsReady(Result<Vec<ModpackInfo>, String>),
+    SearchResultsReady(u64, Result<Vec<ModpackInfo>, String>),
     LoadDetails(String),
     DetailsReady(Box<Result<ModpackDetails, String>>),
     VersionsReady(Result<Vec<ModpackVersionInfo>, String>),
@@ -885,6 +885,7 @@ pub enum DiscoverOutput {
 
 pub struct DiscoverView {
     search_query: String,
+    search_generation: u64,
     loading: bool,
     error: Option<String>,
 
@@ -1595,6 +1596,7 @@ impl SimpleComponent for DiscoverView {
 
         let mut model = DiscoverView {
             search_query: String::new(),
+            search_generation: 0,
             loading: false,
             error: None,
 
@@ -1638,16 +1640,20 @@ impl SimpleComponent for DiscoverView {
     fn update(&mut self, msg: Self::Input, sender: ComponentSender<Self>) {
         match msg {
             DiscoverInput::LoadPopular => {
+                self.search_generation = self.search_generation.wrapping_add(1);
+                let gen = self.search_generation;
                 self.loading = true;
                 self.error = None;
                 let sender_clone = sender.input_sender().clone();
                 crate::backend::core::tasks::spawn_io(move || {
                     let source = ModrinthSource;
                     let result = source.get_popular(25, 0);
-                    sender_clone.send(DiscoverInput::SearchResultsReady(result)).ok();
+                    sender_clone.send(DiscoverInput::SearchResultsReady(gen, result)).ok();
                 });
             }
             DiscoverInput::Search(query) => {
+                self.search_generation = self.search_generation.wrapping_add(1);
+                let gen = self.search_generation;
                 self.search_query = query.trim().to_string();
                 self.loading = true;
                 self.error = None;
@@ -1657,10 +1663,13 @@ impl SimpleComponent for DiscoverView {
                 crate::backend::core::tasks::spawn_io(move || {
                     let source = ModrinthSource;
                     let result = source.search(&query_clone, 25, 0, None, None);
-                    sender_clone.send(DiscoverInput::SearchResultsReady(result)).ok();
+                    sender_clone.send(DiscoverInput::SearchResultsReady(gen, result)).ok();
                 });
             }
-            DiscoverInput::SearchResultsReady(result) => {
+            DiscoverInput::SearchResultsReady(gen, result) => {
+                if gen != self.search_generation {
+                    return;
+                }
                 self.loading = false;
                 match result {
                     Ok(packs) => {
