@@ -2,6 +2,9 @@ use crate::backend::auth::microsoft::Account;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+static SANDBOX_ROOT: OnceLock<PathBuf> = OnceLock::new();
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
@@ -78,11 +81,34 @@ pub fn is_portal_path(path: &Path) -> bool {
 }
 
 impl Config {
+    /// Enables an isolated temporary root for config, data, and cache directories.
+    pub fn enable_sandbox(root: PathBuf) {
+        let _ = SANDBOX_ROOT.set(root);
+    }
+
+    /// Returns true if the application is running in an isolated sandbox directory.
+    pub fn is_sandbox() -> bool {
+        SANDBOX_ROOT.get().is_some()
+    }
+
+    pub fn get_config_dir() -> PathBuf {
+        if let Some(root) = SANDBOX_ROOT.get() {
+            return root.join("config").join("obelisk");
+        }
+        Self::config_path()
+            .parent()
+            .map(|p| p.to_path_buf())
+            .unwrap_or_else(|| PathBuf::from("."))
+    }
+
     pub fn default_instances_dir() -> PathBuf {
         Self::get_data_dir().join("instances")
     }
 
     pub fn get_data_dir() -> PathBuf {
+        if let Some(root) = SANDBOX_ROOT.get() {
+            return root.join("data").join("obelisk");
+        }
         if let Some(base) = directories::BaseDirs::new() {
             let dir = base.data_local_dir().join("obelisk");
             if dir.exists() {
@@ -122,6 +148,9 @@ impl Config {
     }
 
     pub fn get_cache_dir() -> PathBuf {
+        if let Some(root) = SANDBOX_ROOT.get() {
+            return root.join("cache").join("obelisk");
+        }
         if let Some(base) = directories::BaseDirs::new() {
             let dir = base.cache_dir().join("obelisk");
             if dir.exists() {
@@ -161,6 +190,9 @@ impl Config {
     }
 
     fn config_path() -> PathBuf {
+        if let Some(root) = SANDBOX_ROOT.get() {
+            return root.join("config").join("obelisk").join("config.json");
+        }
         if let Some(base) = directories::BaseDirs::new() {
             let path = base.config_dir().join("obelisk").join("config.json");
             if path.exists() {

@@ -48,6 +48,9 @@ impl Default for PlaytimeManager {
 
 impl PlaytimeManager {
     fn file_path() -> PathBuf {
+        if crate::config::Config::is_sandbox() {
+            return crate::config::Config::get_config_dir().join("playtime.json");
+        }
         let mut path = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".to_string()));
         path.push(".config");
         path.push("obelisk");

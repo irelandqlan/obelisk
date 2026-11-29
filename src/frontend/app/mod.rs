@@ -60,21 +60,30 @@ impl SimpleComponent for AppModel {
                     set_orientation: gtk::Orientation::Vertical,
                     set_vexpand: true,
 
-                    adw::StatusPage {
+                    adw::ToolbarView {
                         #[watch]
                         set_visible: model.config.instances_path.is_none(),
-                        set_title: "Workspace Setup Required",
-                        set_description: Some("To start building, managing, and playing Minecraft instances, let's complete a brief setup walkthrough to configure your workspace directory, player account, and Java runtimes."),
-                        set_icon_name: Some("applications-system-symbolic"),
                         set_vexpand: true,
 
-                        gtk::Button {
-                            set_label: "Start Setup Walkthrough",
-                            set_halign: gtk::Align::Center,
-                            set_css_classes: &["suggested-action", "pill"],
-                            set_tooltip_text: Some("Open the launcher initial configuration walkthrough"),
-                            connect_clicked => AppMsg::OpenSetup,
-                        }
+                        add_top_bar = &adw::HeaderBar {
+                            set_show_end_title_buttons: true,
+                        },
+
+                        #[wrap(Some)]
+                        set_content = &adw::StatusPage {
+                            set_title: "Setup Required",
+                            set_description: Some("To start building, managing, and playing Minecraft instances, complete a brief setup walkthrough to choose your instances folder, player account, and Java runtimes."),
+                            set_icon_name: Some("applications-system-symbolic"),
+                            set_vexpand: true,
+
+                            gtk::Button {
+                                set_label: "Start Setup Walkthrough",
+                                set_halign: gtk::Align::Center,
+                                set_css_classes: &["suggested-action", "pill"],
+                                set_tooltip_text: Some("Open the launcher initial configuration walkthrough"),
+                                connect_clicked => AppMsg::OpenSetup,
+                            }
+                        },
                     },
 
                     // ── Main layout: responsive overlay split view ───────
