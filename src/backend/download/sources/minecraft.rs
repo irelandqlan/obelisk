@@ -1,6 +1,6 @@
 use crate::backend::core::http::client;
 use crate::backend::core::mojang::{
-    is_rule_allowed, Artifact, AssetObjects, LegacyLibInfo, Library, MavenCoordinate, VersionMeta,
+    is_rule_allowed, Artifact, AssetObjects, Library, MavenCoordinate, VersionMeta,
 };
 use crate::backend::instance::manager::ModLoader;
 use crate::backend::runtime::versions::{LoaderVersion, MinecraftVersion, RawVersion, VersionType};
@@ -798,17 +798,9 @@ fn download_lib_internal(
     }
 
     if artifacts_to_download.is_empty() {
-        let legacy_url = lib
-            .legacy_info
-            .as_ref()
-            .and_then(|l| l.url.as_ref())
-            .cloned();
-        let legacy_sha1 = lib
-            .legacy_info
-            .as_ref()
-            .and_then(|l| l.sha1.clone())
-            .unwrap_or_default();
-        let legacy_size = lib.legacy_info.as_ref().and_then(|l| l.size).unwrap_or(0);
+        let legacy_url = lib.url.clone();
+        let legacy_sha1 = lib.sha1.clone().unwrap_or_default();
+        let legacy_size = lib.size.unwrap_or(0);
 
         let maven_base =
             legacy_url.unwrap_or_else(|| "https://libraries.minecraft.net/".to_string());
@@ -903,13 +895,10 @@ fn ensure_intermediary(
     let intermediary_lib = Library {
         name: format!("net.fabricmc:intermediary:{}", game_version),
         downloads: None,
-        legacy_info: Some(LegacyLibInfo {
-            url: Some("https://maven.fabricmc.net/".to_string()),
-            sha1: None,
-            size: None,
-        }),
+        url: Some("https://maven.fabricmc.net/".to_string()),
+        sha1: None,
+        size: None,
         rules: None,
-        ..Default::default()
     };
     let _ = download_lib_internal(
         &intermediary_lib,

@@ -230,88 +230,90 @@ pub fn launch_instance(
                 .join(format!("{}.json", component.version))
         };
 
-        if let Ok(meta_content) = fs::read_to_string(meta_path) {
-            if let Ok(meta) = serde_json::from_str::<ComponentMeta>(&meta_content) {
-                if let Some(cls) = meta.main_class {
-                    if main_class.is_empty() || is_loader {
-                        main_class = cls;
-                    }
-                }
-                // Collect +tweakers from Prism Meta (e.g. FMLTweaker for Forge)
-                for tweaker in &meta.tweakers {
-                    if !extra_tweakers.contains(tweaker) {
-                        extra_tweakers.push(tweaker.clone());
-                    }
-                }
-                if let Some(ref args) = meta.arguments {
-                    if let Some(ref game_args) = args.game {
-                        for arg in game_args {
-                            if let Some(s) = arg.as_str() {
-                                game_arg_tokens.push(s.to_string());
-                            }
+        match fs::read_to_string(&meta_path) {
+            Ok(meta_content) => match serde_json::from_str::<ComponentMeta>(&meta_content) {
+                Ok(meta) => {
+                    if let Some(cls) = meta.main_class {
+                        if main_class.is_empty() || is_loader {
+                            main_class = cls;
                         }
                     }
-                } else if let Some(args) = meta.minecraft_arguments {
-                    let parsed = parse_args_string(&args);
-                    if !parsed.is_empty() {
-                        game_arg_tokens = parsed;
+                    // Collect +tweakers from Prism Meta (e.g. FMLTweaker for Forge)
+                    for tweaker in &meta.tweakers {
+                        if !extra_tweakers.contains(tweaker) {
+                            extra_tweakers.push(tweaker.clone());
+                        }
                     }
-                }
-                // Collect JVM args from modern arguments.jvm
-                if let Some(ref args) = meta.arguments {
-                    if let Some(ref jvm_args) = args.jvm {
-                        for arg in jvm_args {
-                            if let Some(s) = arg.as_str() {
-                                // Skip -cp and ${classpath} since we handle those ourselves
-                                if s != "-cp" && s != "${classpath}" {
-                                    jvm_args_template.push(s.to_string());
+                    if let Some(ref args) = meta.arguments {
+                        if let Some(ref game_args) = args.game {
+                            for arg in game_args {
+                                if let Some(s) = arg.as_str() {
+                                    game_arg_tokens.push(s.to_string());
                                 }
                             }
-                            // Conditional JVM args (objects with rules + value)
-                            else if let Some(obj) = arg.as_object() {
-                                // Check if rules allow this arg on linux
-                                let mut allowed = true;
-                                if let Some(rules) = obj.get("rules") {
-                                    if let Some(rules_arr) = rules.as_array() {
-                                        allowed = false;
-                                        for rule in rules_arr {
-                                            let action = rule
-                                                .get("action")
-                                                .and_then(|a| a.as_str())
-                                                .unwrap_or("");
-                                            let os_name = rule
-                                                .get("os")
-                                                .and_then(|o| o.get("name"))
-                                                .and_then(|n| n.as_str());
-                                            if action == "allow" {
-                                                if let Some(name) = os_name {
-                                                    if name == "linux" {
+                        }
+                    } else if let Some(args) = meta.minecraft_arguments {
+                        let parsed = parse_args_string(&args);
+                        if !parsed.is_empty() {
+                            game_arg_tokens = parsed;
+                        }
+                    }
+                    // Collect JVM args from modern arguments.jvm
+                    if let Some(ref args) = meta.arguments {
+                        if let Some(ref jvm_args) = args.jvm {
+                            for arg in jvm_args {
+                                if let Some(s) = arg.as_str() {
+                                    // Skip -cp and ${classpath} since we handle those ourselves
+                                    if s != "-cp" && s != "${classpath}" {
+                                        jvm_args_template.push(s.to_string());
+                                    }
+                                }
+                                // Conditional JVM args (objects with rules + value)
+                                else if let Some(obj) = arg.as_object() {
+                                    // Check if rules allow this arg on linux
+                                    let mut allowed = true;
+                                    if let Some(rules) = obj.get("rules") {
+                                        if let Some(rules_arr) = rules.as_array() {
+                                            allowed = false;
+                                            for rule in rules_arr {
+                                                let action = rule
+                                                    .get("action")
+                                                    .and_then(|a| a.as_str())
+                                                    .unwrap_or("");
+                                                let os_name = rule
+                                                    .get("os")
+                                                    .and_then(|o| o.get("name"))
+                                                    .and_then(|n| n.as_str());
+                                                if action == "allow" {
+                                                    if let Some(name) = os_name {
+                                                        if name == "linux" {
+                                                            allowed = true;
+                                                        }
+                                                    } else {
                                                         allowed = true;
                                                     }
-                                                } else {
-                                                    allowed = true;
-                                                }
-                                            } else if action == "disallow" {
-                                                if let Some(name) = os_name {
-                                                    if name == "linux" {
-                                                        allowed = false;
+                                                } else if action == "disallow" {
+                                                    if let Some(name) = os_name {
+                                                        if name == "linux" {
+                                                            allowed = false;
+                                                        }
                                                     }
                                                 }
                                             }
                                         }
                                     }
-                                }
-                                if allowed {
-                                    if let Some(value) = obj.get("value") {
-                                        if let Some(s) = value.as_str() {
-                                            if s != "-cp" && s != "${classpath}" {
-                                                jvm_args_template.push(s.to_string());
-                                            }
-                                        } else if let Some(arr) = value.as_array() {
-                                            for v in arr {
-                                                if let Some(s) = v.as_str() {
-                                                    if s != "-cp" && s != "${classpath}" {
-                                                        jvm_args_template.push(s.to_string());
+                                    if allowed {
+                                        if let Some(value) = obj.get("value") {
+                                            if let Some(s) = value.as_str() {
+                                                if s != "-cp" && s != "${classpath}" {
+                                                    jvm_args_template.push(s.to_string());
+                                                }
+                                            } else if let Some(arr) = value.as_array() {
+                                                for v in arr {
+                                                    if let Some(s) = v.as_str() {
+                                                        if s != "-cp" && s != "${classpath}" {
+                                                            jvm_args_template.push(s.to_string());
+                                                        }
                                                     }
                                                 }
                                             }
@@ -321,108 +323,108 @@ pub fn launch_instance(
                             }
                         }
                     }
-                }
-                if let Some(idx) = meta.asset_index {
-                    asset_index_id = idx.id;
-                }
-                if let Some(libs) = meta.libraries {
-                    for lib in libs {
-                        if is_rule_allowed(&lib.rules) {
-                            // Collect the main artifact for classpath
-                            let mut path = resolve_library_path(&lib.name, &options.mc_data_path);
-                            if !path.exists() {
-                                path = resolve_library_path(&lib.name, &options.shared_data_path);
-                            }
-                            if path.exists() {
-                                let parts: Vec<&str> = lib.name.split(':').collect();
-                                if parts.len() >= 2 {
-                                    let mut artifact = parts[1].to_string();
-                                    let mut classifier = if parts.len() > 3 {
-                                        Some(
-                                            parts[3]
-                                                .split('@')
-                                                .next()
-                                                .unwrap_or(parts[3])
-                                                .to_string(),
-                                        )
-                                    } else {
-                                        None
-                                    };
-
-                                    // Normalize LWJGL natives-as-artifact-name to natives-as-classifier
-                                    if artifact.starts_with("lwjgl")
-                                        && artifact.contains("-natives-")
-                                    {
-                                        if let Some(pos) = artifact.find("-natives-") {
-                                            let actual_classifier = artifact[pos + 1..].to_string();
-                                            artifact = artifact[..pos].to_string();
-                                            classifier = Some(actual_classifier);
-                                        }
-                                    }
-
-                                    let mut key = format!("{}:{}", parts[0], artifact);
-                                    if let Some(c) = classifier {
-                                        key.push_str(&format!(":{}", c));
-                                    }
-                                    classpath_map.insert(key, path);
+                    if let Some(idx) = meta.asset_index {
+                        asset_index_id = idx.id;
+                    }
+                    if let Some(libs) = meta.libraries {
+                        for lib in libs {
+                            if is_rule_allowed(&lib.rules) {
+                                // Collect the main artifact for classpath
+                                let mut path = resolve_library_path(&lib.name, &options.mc_data_path);
+                                if !path.exists() {
+                                    path = resolve_library_path(&lib.name, &options.shared_data_path);
                                 }
-                            }
-
-                            // LWJGL 3+: natives are shipped as separate classifier JARs
-                            // (e.g. org.lwjgl:lwjgl:3.4.1:natives-linux) that must be
-                            // ON the classpath so the JVM can load them via its built-in
-                            // JAR extraction. Do NOT rely on -Djava.library.path for these.
-                            // Only attempt to find/append natives-linux if the library name doesn't already have a classifier.
-                            let parts: Vec<&str> = lib.name.split(':').collect();
-                            if parts.len() == 3 {
-                                let native_classifier_name = format!("{}:natives-linux", lib.name);
-                                let mut native_classifier_path = resolve_library_path(
-                                    &native_classifier_name,
-                                    &options.mc_data_path,
-                                );
-                                if !native_classifier_path.exists() {
-                                    native_classifier_path = resolve_library_path(
-                                        &native_classifier_name,
-                                        &options.shared_data_path,
-                                    );
-                                }
-                                if native_classifier_path.exists() {
+                                if path.exists() {
                                     let parts: Vec<&str> = lib.name.split(':').collect();
                                     if parts.len() >= 2 {
                                         let mut artifact = parts[1].to_string();
-                                        // Normalize LWJGL artifact name if it's already a native-style name
+                                        let mut classifier = if parts.len() > 3 {
+                                            Some(
+                                                parts[3]
+                                                    .split('@')
+                                                    .next()
+                                                    .unwrap_or(parts[3])
+                                                    .to_string(),
+                                            )
+                                        } else {
+                                            None
+                                        };
+
+                                        // Normalize LWJGL natives-as-artifact-name to natives-as-classifier
                                         if artifact.starts_with("lwjgl")
                                             && artifact.contains("-natives-")
                                         {
                                             if let Some(pos) = artifact.find("-natives-") {
+                                                let actual_classifier = artifact[pos + 1..].to_string();
                                                 artifact = artifact[..pos].to_string();
+                                                classifier = Some(actual_classifier);
                                             }
                                         }
-                                        let key = format!("{}:{}:natives-linux", parts[0], artifact);
-                                        classpath_map.insert(key, native_classifier_path);
+
+                                        let mut key = format!("{}:{}", parts[0], artifact);
+                                        if let Some(c) = classifier {
+                                            key.push_str(&format!(":{}", c));
+                                        }
+                                        classpath_map.insert(key, path);
                                     }
                                 }
-                            }
 
-                            // Legacy LWJGL 2: collect native classifier JARs for extraction
-                            // (these use the old downloads.classifiers format)
-                            if let Some(ref downloads) = lib.downloads {
-                                if let Some(ref classifiers) = downloads.classifiers {
-                                    if let Some(native_artifact) = classifiers.get("natives-linux")
-                                    {
-                                        if let Some(ref rel_path) = native_artifact.path {
-                                            let mut native_path = options
-                                                .mc_data_path
-                                                .join("libraries")
-                                                .join(rel_path);
-                                            if !native_path.exists() {
-                                                native_path = options
-                                                    .shared_data_path
+                                // LWJGL 3+: natives are shipped as separate classifier JARs
+                                // (e.g. org.lwjgl:lwjgl:3.4.1:natives-linux) that must be
+                                // ON the classpath so the JVM can load them via its built-in
+                                // JAR extraction. Do NOT rely on -Djava.library.path for these.
+                                // Only attempt to find/append natives-linux if the library name doesn't already have a classifier.
+                                let parts: Vec<&str> = lib.name.split(':').collect();
+                                if parts.len() == 3 {
+                                    let native_classifier_name = format!("{}:natives-linux", lib.name);
+                                    let mut native_classifier_path = resolve_library_path(
+                                        &native_classifier_name,
+                                        &options.mc_data_path,
+                                    );
+                                    if !native_classifier_path.exists() {
+                                        native_classifier_path = resolve_library_path(
+                                            &native_classifier_name,
+                                            &options.shared_data_path,
+                                        );
+                                    }
+                                    if native_classifier_path.exists() {
+                                        let parts: Vec<&str> = lib.name.split(':').collect();
+                                        if parts.len() >= 2 {
+                                            let mut artifact = parts[1].to_string();
+                                            // Normalize LWJGL artifact name if it's already a native-style name
+                                            if artifact.starts_with("lwjgl")
+                                                && artifact.contains("-natives-")
+                                            {
+                                                if let Some(pos) = artifact.find("-natives-") {
+                                                    artifact = artifact[..pos].to_string();
+                                                }
+                                            }
+                                            let key = format!("{}:{}:natives-linux", parts[0], artifact);
+                                            classpath_map.insert(key, native_classifier_path);
+                                        }
+                                    }
+                                }
+
+                                // Legacy LWJGL 2: collect native classifier JARs for extraction
+                                // (these use the old downloads.classifiers format)
+                                if let Some(ref downloads) = lib.downloads {
+                                    if let Some(ref classifiers) = downloads.classifiers {
+                                        if let Some(native_artifact) = classifiers.get("natives-linux")
+                                        {
+                                            if let Some(ref rel_path) = native_artifact.path {
+                                                let mut native_path = options
+                                                    .mc_data_path
                                                     .join("libraries")
                                                     .join(rel_path);
-                                            }
-                                            if native_path.exists() {
-                                                native_jar_paths.push(native_path);
+                                                if !native_path.exists() {
+                                                    native_path = options
+                                                        .shared_data_path
+                                                        .join("libraries")
+                                                        .join(rel_path);
+                                                }
+                                                if native_path.exists() {
+                                                    native_jar_paths.push(native_path);
+                                                }
                                             }
                                         }
                                     }
@@ -430,6 +432,20 @@ pub fn launch_instance(
                             }
                         }
                     }
+                }
+                Err(e) => {
+                    eprintln!(
+                        "Warning: failed to parse component metadata {:?}: {}",
+                        meta_path, e
+                    );
+                }
+            },
+            Err(e) => {
+                if is_loader || component.uid == "net.minecraft" {
+                    eprintln!(
+                        "Warning: failed to read component metadata {:?}: {}",
+                        meta_path, e
+                    );
                 }
             }
         }
@@ -784,57 +800,71 @@ pub fn check_instance_assets(instance: &Instance, options: &LaunchOptions) -> bo
                 }
 
                 // Check libraries and asset index in meta
-                if let Ok(meta_content) = fs::read_to_string(meta_path) {
-                    if let Ok(meta) = serde_json::from_str::<ComponentMeta>(&meta_content) {
-                        if let Some(idx) = &meta.asset_index {
-                            let mut index_path = options
-                                .mc_data_path
-                                .join("assets")
-                                .join("indexes")
-                                .join(format!("{}.json", idx.id));
-                            if !index_path.exists() {
-                                index_path = options
-                                    .shared_data_path
+                if let Ok(meta_content) = fs::read_to_string(&meta_path) {
+                    match serde_json::from_str::<ComponentMeta>(&meta_content) {
+                        Ok(meta) => {
+                            if let Some(idx) = &meta.asset_index {
+                                let mut index_path = options
+                                    .mc_data_path
                                     .join("assets")
                                     .join("indexes")
                                     .join(format!("{}.json", idx.id));
+                                if !index_path.exists() {
+                                    index_path = options
+                                        .shared_data_path
+                                        .join("assets")
+                                        .join("indexes")
+                                        .join(format!("{}.json", idx.id));
+                                }
+                                if !index_path.exists() {
+                                    println!("Missing asset index: {}", idx.id);
+                                    return false;
+                                }
                             }
-                            if !index_path.exists() {
-                                println!("Missing asset index: {}", idx.id);
-                                return false;
-                            }
-                        }
 
-                        if let Some(libs) = meta.libraries {
-                            for lib in libs {
-                                if is_rule_allowed(&lib.rules) {
-                                    // If we have download info, only check if it has a main artifact.
-                                    // Natives (classifiers) are often handled differently or not strictly required in classpath.
-                                    let needs_check = if let Some(downloads) = &lib.downloads {
-                                        downloads.artifact.is_some()
-                                    } else {
-                                        // Legacy/Fabric format usually means it's a jar unless it's a native
-                                        lib.url.is_some() && !lib.name.contains("natives")
-                                    };
+                            if let Some(libs) = meta.libraries {
+                                for lib in libs {
+                                    if is_rule_allowed(&lib.rules) {
+                                        // If we have download info, only check if it has a main artifact.
+                                        // Natives (classifiers) are often handled differently or not strictly required in classpath.
+                                        let needs_check = if let Some(downloads) = &lib.downloads {
+                                            downloads.artifact.is_some()
+                                        } else {
+                                            // Legacy/Fabric format usually means it's a jar unless it's a native
+                                            lib.url.is_some() && !lib.name.contains("natives")
+                                        };
 
-                                    if needs_check {
-                                        let mut path =
-                                            resolve_library_path(&lib.name, &options.mc_data_path);
-                                        if !path.exists() {
-                                            path = resolve_library_path(
-                                                &lib.name,
-                                                &options.shared_data_path,
-                                            );
-                                        }
-                                        if !path.exists() {
-                                            println!("Missing library: {}", lib.name);
-                                            return false;
+                                        if needs_check {
+                                            let mut path =
+                                                resolve_library_path(&lib.name, &options.mc_data_path);
+                                            if !path.exists() {
+                                                path = resolve_library_path(
+                                                    &lib.name,
+                                                    &options.shared_data_path,
+                                                );
+                                            }
+                                            if !path.exists() {
+                                                println!("Missing library: {}", lib.name);
+                                                return false;
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
+                        Err(e) => {
+                            if is_critical {
+                                eprintln!(
+                                    "Corrupted critical component metadata for {} ({:?}): {}",
+                                    component.uid, meta_path, e
+                                );
+                                return false;
+                            }
+                        }
                     }
+                } else if is_critical {
+                    eprintln!("Failed to read critical component metadata {:?}", meta_path);
+                    return false;
                 }
             }
         }
@@ -934,5 +964,32 @@ mod tests {
             PathBuf::from("/lib2-updated.jar"),
             PathBuf::from("/lib3.jar"),
         ]);
+    }
+
+    #[test]
+    fn test_library_serialization_no_duplicate_keys() {
+        use crate::backend::core::mojang::Library;
+        let lib = Library {
+            name: "net.fabricmc:fabric-loader:0.20.1".to_string(),
+            downloads: None,
+            url: Some("https://maven.fabricmc.net/".to_string()),
+            sha1: Some("abc123def".to_string()),
+            size: Some(12345),
+            rules: None,
+        };
+
+        let json_str = serde_json::to_string_pretty(&lib).expect("serialization failed");
+        // Ensure no duplicate keys in generated JSON
+        assert_eq!(json_str.matches("\"url\":").count(), 1);
+        assert_eq!(json_str.matches("\"sha1\":").count(), 1);
+        assert_eq!(json_str.matches("\"size\":").count(), 1);
+
+        let parsed: ComponentMeta = serde_json::from_str(&format!(
+            r#"{{"mainClass": "net.fabricmc.loader.impl.launch.knot.KnotClient", "libraries": [{}]}}"#,
+            json_str
+        )).expect("deserialization failed");
+
+        assert_eq!(parsed.main_class.as_deref(), Some("net.fabricmc.loader.impl.launch.knot.KnotClient"));
+        assert_eq!(parsed.libraries.unwrap().len(), 1);
     }
 }

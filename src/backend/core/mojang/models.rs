@@ -19,18 +19,9 @@ pub struct LibDownloads {
 }
 
 #[derive(Deserialize, Serialize, Debug, Clone, Default)]
-pub struct LegacyLibInfo {
-    pub url: Option<String>,
-    pub sha1: Option<String>,
-    pub size: Option<u64>,
-}
-
-#[derive(Deserialize, Serialize, Debug, Clone, Default)]
 pub struct Library {
     pub name: String,
     pub downloads: Option<LibDownloads>,
-    #[serde(flatten)]
-    pub legacy_info: Option<LegacyLibInfo>,
     pub url: Option<String>,
     pub sha1: Option<String>,
     pub size: Option<u64>,
