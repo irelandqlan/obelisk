@@ -123,7 +123,7 @@ impl SidebarList {
         let bedrock_library_row = self.create_nav_row(
             SidebarPage::BedrockLibrary,
             "Library",
-            "applications-games-symbolic",
+            "folder-open-symbolic",
         );
         self.list_box.append(&bedrock_library_row);
         self.rows
@@ -194,6 +194,7 @@ impl SidebarList {
             .activatable(false)
             .selectable(false)
             .build();
+        row.add_css_class("sidebar-section-header");
         if with_separator {
             row.add_css_class("group-start");
         }
@@ -201,11 +202,11 @@ impl SidebarList {
         let label = gtk::Label::builder()
             .label(title)
             .halign(gtk::Align::Start)
-            .margin_start(12)
-            .margin_end(12)
-            .margin_top(if with_separator { 14 } else { 8 })
+            .margin_start(6)
+            .margin_end(6)
+            .margin_top(if with_separator { 12 } else { 6 })
             .margin_bottom(4)
-            .css_classes(vec!["caption-heading".to_string(), "dim-label".to_string()])
+            .css_classes(vec!["heading".to_string()])
             .build();
 
         row.set_child(Some(&label));

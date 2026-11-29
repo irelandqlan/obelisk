@@ -1,7 +1,7 @@
 use crate::backend::instance::groups::InstanceGroups;
 use crate::backend::instance::manager::{
-    create_bedrock_instance, delete_instance, rename_instance, scan_bedrock_instances,
-    scan_instances, scan_single_instance, BedrockChannel, CreateBedrockInstanceOptions, Instance,
+    create_bedrock_instance, delete_instance, rename_instance, scan_all_instances,
+    scan_single_instance, BedrockChannel, CreateBedrockInstanceOptions, Instance,
     InstanceEdition,
 };
 use crate::backend::runtime::versions::MinecraftVersion;
@@ -333,13 +333,7 @@ impl AppModel {
         let bedrock_path = self.config.effective_bedrock_instances_dir();
         let sender_clone = sender.input_sender().clone();
         crate::backend::core::tasks::spawn_io(move || {
-            let mut insts = if let Some(path) = java_path {
-                scan_instances(&path)
-            } else {
-                Vec::new()
-            };
-            let bedrock_insts = scan_bedrock_instances(&bedrock_path);
-            insts.extend(bedrock_insts);
+            let insts = scan_all_instances(java_path.as_deref(), &bedrock_path);
             let _ = sender_clone.send(AppMsg::InstancesUpdated(insts));
         });
     }

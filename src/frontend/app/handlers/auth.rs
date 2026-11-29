@@ -6,7 +6,7 @@ use crate::backend::auth::bedrock::{
     switch_bedrock_account, BedrockAccount,
 };
 use crate::backend::auth::microsoft::{self as auth, Account};
-use crate::backend::instance::manager::scan_instances;
+use crate::backend::instance::manager::scan_all_instances;
 use crate::config::Config;
 use crate::frontend::app::msg::AppMsg;
 use crate::frontend::app::state::AppModel;
@@ -442,19 +442,14 @@ impl AppModel {
                 self.config.instances_path.clone(),
             ));
 
-        if let Some(path) = &self.config.instances_path {
-            let path_clone = path.clone();
-            let sender_clone = sender.input_sender().clone();
-            self.overview_grid.emit(OverviewInput::SetLoading(true));
-            self.overview_grid.emit(OverviewInput::GoBack);
-            crate::backend::core::tasks::spawn_io(move || {
-                let insts = scan_instances(&path_clone);
-                let _ = sender_clone.send(AppMsg::InstancesUpdated(insts));
-            });
-        } else {
-            self.instances.clear();
-            self.selected_instance = None;
-            self.rebuild_overview();
-        }
+        let java_path = self.config.instances_path.clone();
+        let bedrock_path = self.config.effective_bedrock_instances_dir();
+        let sender_clone = sender.input_sender().clone();
+        self.overview_grid.emit(OverviewInput::SetLoading(true));
+        self.overview_grid.emit(OverviewInput::GoBack);
+        crate::backend::core::tasks::spawn_io(move || {
+            let insts = scan_all_instances(java_path.as_deref(), &bedrock_path);
+            let _ = sender_clone.send(AppMsg::InstancesUpdated(insts));
+        });
     }
 }

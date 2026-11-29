@@ -689,6 +689,18 @@ pub fn scan_bedrock_instances(bedrock_instances_path: &Path) -> Vec<Instance> {
     instances
 }
 
+/// Scans both Java instances (if configured) and Bedrock instances, returning a combined sorted list.
+pub fn scan_all_instances(java_path: Option<&Path>, bedrock_path: &Path) -> Vec<Instance> {
+    let mut insts = if let Some(path) = java_path {
+        scan_instances(path)
+    } else {
+        Vec::new()
+    };
+    insts.extend(scan_bedrock_instances(bedrock_path));
+    insts.sort_by(|a, b| a.name.cmp(&b.name));
+    insts
+}
+
 pub fn scan_single_bedrock_instance(instance_path: &Path) -> Option<Instance> {
     if !is_bedrock_instance(instance_path) {
         return None;

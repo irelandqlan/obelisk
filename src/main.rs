@@ -465,6 +465,15 @@ fn main() {
             background-color: alpha(@accent_color, 0.15);
             color: @accent_color;
         }
+        .navigation-sidebar row.sidebar-section-header {
+            min-height: 0;
+            padding-top: 0;
+            padding-bottom: 0;
+            background-color: transparent;
+        }
+        .navigation-sidebar row.sidebar-section-header:hover {
+            background-color: transparent;
+        }
         .download-progress-circle {
             color: @accent_bg_color;
             transform: scale(1.25);

@@ -6,7 +6,7 @@ pub use msg::{AppMsg, InstanceStatus};
 pub use state::AppModel;
 
 use crate::backend::instance::groups::InstanceGroups;
-use crate::backend::instance::manager::{scan_instances, Instance};
+use crate::backend::instance::manager::{scan_all_instances, Instance};
 use crate::backend::playtime::PlaytimeManager;
 use crate::config::{Config, PreferredViewType};
 use crate::frontend::dialogs::external::browser::{BrowserOutput, UnifiedBrowser};
@@ -570,8 +570,6 @@ impl SimpleComponent for AppModel {
 
                                                 #[name = "editor_tab"]
                                                 add_titled_with_icon[Some("editor"), "Editor", "document-edit-symbolic"] = &adw::Bin {
-                                                    #[watch]
-                                                    set_visible: !model.is_selected_bedrock(),
                                                     set_tooltip_text: Some("Edit instance files and configuration"),
                                                     #[wrap(Some)]
                                                     set_child = model.instance_editor_tab.widget(),
@@ -868,17 +866,20 @@ impl SimpleComponent for AppModel {
         };
         let groups = if config.is_demo {
             crate::backend::core::demo::create_demo_groups()
-        } else if let Some(path) = &config.instances_path {
-            let g = InstanceGroups::load(path);
-            let path_clone = path.clone();
+        } else {
+            let g = if let Some(path) = &config.instances_path {
+                InstanceGroups::load(path)
+            } else {
+                InstanceGroups::default()
+            };
+            let java_path = config.instances_path.clone();
+            let bedrock_path = config.effective_bedrock_instances_dir();
             let sender_clone = sender.input_sender().clone();
             crate::backend::core::tasks::spawn_io(move || {
-                let insts = scan_instances(&path_clone);
+                let insts = scan_all_instances(java_path.as_deref(), &bedrock_path);
                 let _ = sender_clone.send(AppMsg::InstancesUpdated(insts));
             });
             g
-        } else {
-            InstanceGroups::default()
         };
 
         let browser_dialog =
@@ -1121,6 +1122,13 @@ impl SimpleComponent for AppModel {
         }
 
         ComponentParts { model, widgets }
+    }
+
+    fn post_view(&self, widgets: &mut Self::Widgets, _sender: ComponentSender<Self>) {
+        widgets
+            .detail_stack
+            .page(&widgets.editor_tab)
+            .set_visible(!self.is_selected_bedrock());
     }
 
     fn update(&mut self, msg: Self::Input, sender: ComponentSender<Self>) {

@@ -37,6 +37,7 @@ impl FactoryComponent for AccountRow {
             },
 
             add_prefix = &gtk::Image {
+                set_valign: gtk::Align::Center,
                 #[watch]
                 set_icon_name: if self.is_active { Some("object-select-symbolic") } else { Some("avatar-default-symbolic") },
                 #[watch]
@@ -45,7 +46,7 @@ impl FactoryComponent for AccountRow {
 
             add_suffix = &gtk::MenuButton {
                 set_icon_name: "view-more-symbolic",
-                set_css_classes: &["flat", "circular"],
+                set_css_classes: &["flat"],
                 set_valign: gtk::Align::Center,
                 #[wrap(Some)]
                 #[name = "row_popover"]
@@ -245,6 +246,7 @@ impl FactoryComponent for BedrockAccountRow {
             },
 
             add_prefix = &gtk::Image {
+                set_valign: gtk::Align::Center,
                 #[watch]
                 set_icon_name: if self.is_active { Some("object-select-symbolic") } else { Some("avatar-default-symbolic") },
                 #[watch]
@@ -253,7 +255,7 @@ impl FactoryComponent for BedrockAccountRow {
 
             add_suffix = &gtk::MenuButton {
                 set_icon_name: "view-more-symbolic",
-                set_css_classes: &["flat", "circular"],
+                set_css_classes: &["flat"],
                 set_valign: gtk::Align::Center,
                 #[wrap(Some)]
                 #[name = "row_popover"]
@@ -417,321 +419,330 @@ impl Component for AccountView {
             set_vexpand: true,
 
             #[wrap(Some)]
-            set_child = &gtk::ScrolledWindow {
+            set_child = &gtk::Stack {
                 set_vexpand: true,
-                set_hscrollbar_policy: gtk::PolicyType::Never,
 
-                adw::Clamp {
-                    set_maximum_size: 1024,
-                    set_tightening_threshold: 400,
+                add_named[Some("loading")] = &gtk::Box {
+                    set_orientation: gtk::Orientation::Vertical,
+                    set_halign: gtk::Align::Center,
+                    set_valign: gtk::Align::Center,
+                    set_spacing: 16,
+                    set_margin_top: 48,
+                    set_margin_bottom: 48,
 
-                    gtk::Box {
-                        set_orientation: gtk::Orientation::Vertical,
-                        set_margin_all: 16,
-                        set_spacing: 16,
+                    adw::Spinner {
+                        set_width_request: 48,
+                        set_height_request: 48,
+                    },
 
-                        gtk::Stack {
-                            add_named[Some("loading")] = &gtk::Box {
-                                set_orientation: gtk::Orientation::Vertical,
-                                set_halign: gtk::Align::Center,
-                                set_valign: gtk::Align::Center,
-                                set_spacing: 16,
-                                set_margin_top: 48,
-                                set_margin_bottom: 48,
+                    gtk::Label {
+                        #[watch]
+                        set_label: &model.refresh_message,
+                        set_css_classes: &["dim-label"],
+                    }
+                },
 
-                                adw::Spinner {
-                                    set_width_request: 48,
-                                    set_height_request: 48,
-                                },
+                add_named[Some("content")] = &adw::PreferencesPage {
+                    set_vexpand: true,
 
-                                gtk::Label {
-                                    #[watch]
-                                    set_label: &model.refresh_message,
-                                    set_css_classes: &["dim-label"],
+                    // ═════════════════════════════════════════════════════
+                    // 1. Java Edition Group
+                    // ═════════════════════════════════════════════════════
+                    adw::PreferencesGroup {
+                        set_title: "Java Edition",
+                        set_description: Some("Microsoft and offline accounts for launching Java Edition."),
+
+                        #[wrap(Some)]
+                        set_header_suffix = &gtk::MenuButton {
+                            #[watch]
+                            set_visible: !model.config.accounts.is_empty(),
+                            set_valign: gtk::Align::Center,
+                            set_css_classes: &["flat"],
+                            set_tooltip_text: Some("Add Java Account"),
+                            #[wrap(Some)]
+                            set_child = &adw::ButtonContent {
+                                set_icon_name: "list-add-symbolic",
+                                set_label: "Add",
+                            },
+                            #[wrap(Some)]
+                            #[name = "java_add_popover"]
+                            set_popover = &gtk::Popover {
+                                set_autohide: true,
+                                set_has_arrow: true,
+
+                                gtk::Box {
+                                    set_orientation: gtk::Orientation::Vertical,
+                                    set_css_classes: &["menu-box"],
+                                    set_width_request: 180,
+                                    set_spacing: 4,
+
+                                    gtk::Button {
+                                        set_has_frame: false,
+                                        set_css_classes: &["flat", "menu-btn"],
+                                        #[wrap(Some)]
+                                        set_child = &gtk::Label {
+                                            set_label: "Microsoft Account",
+                                            set_halign: gtk::Align::Start,
+                                        },
+                                        connect_clicked[sender, java_add_popover] => move |_| {
+                                            java_add_popover.popdown();
+                                            let _ = sender.output(AppMsg::LoginStart);
+                                        }
+                                    },
+
+                                    gtk::Button {
+                                        set_has_frame: false,
+                                        set_css_classes: &["flat", "menu-btn"],
+                                        #[wrap(Some)]
+                                        set_child = &gtk::Label {
+                                            set_label: "Offline Account",
+                                            set_halign: gtk::Align::Start,
+                                        },
+                                        connect_clicked[sender, java_add_popover] => move |_| {
+                                            java_add_popover.popdown();
+                                            let _ = sender.output(AppMsg::ShowAddOfflineDialog);
+                                        }
+                                    },
                                 }
                             },
+                        },
 
-                            add_named[Some("content")] = &gtk::Box {
-                                set_orientation: gtk::Orientation::Vertical,
-                                set_spacing: 24,
-
-                                // ═════════════════════════════════════════════════════
-                                // 1. Java Edition Section
-                                // ═════════════════════════════════════════════════════
-                                gtk::Box {
-                                    set_orientation: gtk::Orientation::Vertical,
-                                    set_spacing: 12,
-
-                                    gtk::Box {
-                                        set_orientation: gtk::Orientation::Horizontal,
-                                        set_spacing: 8,
-
-                                        gtk::Label {
-                                            set_label: "Java Edition",
-                                            set_css_classes: &["title-4"],
-                                            set_halign: gtk::Align::Start,
-                                            set_hexpand: true,
-                                        },
-
-                                        gtk::Button {
-                                            set_label: "Add Microsoft",
-                                            set_css_classes: &["pill"],
-                                            connect_clicked[sender] => move |_| {
-                                                let _ = sender.output(AppMsg::LoginStart);
-                                            }
-                                        },
-
-                                        gtk::Button {
-                                            set_label: "Offline",
-                                            set_css_classes: &["pill"],
-                                            connect_clicked[sender] => move |_| {
-                                                let _ = sender.output(AppMsg::ShowAddOfflineDialog);
-                                            }
-                                        },
-                                    },
-
-                                    // Active Java account card
-                                    gtk::Box {
-                                        set_orientation: gtk::Orientation::Vertical,
-                                        set_css_classes: &["card"],
-
-                                        gtk::Box {
-                                            set_orientation: gtk::Orientation::Horizontal,
-                                            set_margin_all: 16,
-                                            set_spacing: 16,
-
-                                            gtk::Image {
-                                                set_pixel_size: 40,
-                                                #[watch]
-                                                set_paintable: model.get_active_avatar().as_ref().map(|t| t as &gtk::gdk::Texture),
-                                                #[watch]
-                                                set_icon_name: if model.get_active_avatar().is_none() { Some("avatar-default-symbolic") } else { None },
-                                                set_css_classes: &["accent"],
-                                            },
-
-                                            gtk::Box {
-                                                set_orientation: gtk::Orientation::Vertical,
-                                                set_hexpand: true,
-                                                set_spacing: 2,
-                                                set_valign: gtk::Align::Center,
-
-                                                gtk::Label {
-                                                    set_label: "Active Java Account",
-                                                    set_css_classes: &["heading"],
-                                                    set_halign: gtk::Align::Start,
-                                                },
-                                                gtk::Label {
-                                                    set_css_classes: &["title-2"],
-                                                    set_halign: gtk::Align::Start,
-                                                    set_ellipsize: gtk::pango::EllipsizeMode::End,
-                                                    #[watch]
-                                                    set_label: &model.get_active_name(),
-                                                },
-                                                gtk::Label {
-                                                    set_css_classes: &["dim-label", "caption"],
-                                                    set_halign: gtk::Align::Start,
-                                                    #[watch]
-                                                    set_label: &model.get_active_subtitle(),
-                                                },
-                                            },
-                                        },
-                                    },
-
-                                    // Java account list or empty card
-                                    #[local_ref]
-                                    account_list -> gtk::ListBox {
-                                        #[watch]
-                                        set_visible: !model.config.accounts.is_empty(),
-                                        set_css_classes: &["boxed-list"],
-                                        set_selection_mode: gtk::SelectionMode::None,
-                                    },
-
-                                    gtk::Box {
-                                        #[watch]
-                                        set_visible: model.config.accounts.is_empty(),
-                                        set_orientation: gtk::Orientation::Vertical,
-                                        set_css_classes: &["card"],
-                                        set_margin_top: 2,
-
-                                        gtk::Box {
-                                            set_orientation: gtk::Orientation::Vertical,
-                                            set_margin_all: 20,
-                                            set_spacing: 8,
-                                            set_halign: gtk::Align::Center,
-
-                                            gtk::Label {
-                                                set_label: "No Java Accounts Added",
-                                                set_css_classes: &["heading"],
-                                            },
-                                            gtk::Label {
-                                                set_label: "Add a Microsoft or Offline Minecraft account to launch Java Edition instances.",
-                                                set_css_classes: &["dim-label"],
-                                                set_wrap: true,
-                                                set_justify: gtk::Justification::Center,
-                                            },
-                                            gtk::Box {
-                                                set_orientation: gtk::Orientation::Horizontal,
-                                                set_spacing: 12,
-                                                set_halign: gtk::Align::Center,
-                                                set_margin_top: 6,
-
-                                                gtk::Button {
-                                                    set_label: "Add Microsoft Account",
-                                                    set_css_classes: &["suggested-action", "pill"],
-                                                    connect_clicked[sender] => move |_| {
-                                                        let _ = sender.output(AppMsg::LoginStart);
-                                                    }
-                                                },
-                                                gtk::Button {
-                                                    set_label: "Add Offline Account",
-                                                    set_css_classes: &["pill"],
-                                                    connect_clicked[sender] => move |_| {
-                                                        let _ = sender.output(AppMsg::ShowAddOfflineDialog);
-                                                    }
-                                                },
-                                            }
-                                        }
-                                    },
-                                },
-
-                                gtk::Separator {},
-
-                                // ═════════════════════════════════════════════════════
-                                // 2. Bedrock Edition (Xbox Live) Section
-                                // ═════════════════════════════════════════════════════
-                                gtk::Box {
-                                    set_orientation: gtk::Orientation::Vertical,
-                                    set_spacing: 12,
-
-                                    gtk::Box {
-                                        set_orientation: gtk::Orientation::Horizontal,
-                                        set_spacing: 8,
-
-                                        gtk::Label {
-                                            set_label: "Bedrock Edition (Xbox Live)",
-                                            set_css_classes: &["title-4"],
-                                            set_halign: gtk::Align::Start,
-                                            set_hexpand: true,
-                                        },
-
-                                        gtk::Button {
-                                            set_label: "Sign in with Xbox",
-                                            #[watch]
-                                            set_css_classes: if model.config.bedrock_accounts.is_empty() {
-                                                &["suggested-action", "pill"]
-                                            } else {
-                                                &["pill"]
-                                            },
-                                            connect_clicked[sender] => move |_| {
-                                                let _ = sender.output(AppMsg::BedrockLoginStart);
-                                            }
-                                        },
-                                    },
-
-                                    // Active Xbox Live account card
-                                    gtk::Box {
-                                        set_orientation: gtk::Orientation::Vertical,
-                                        set_css_classes: &["card"],
-
-                                        gtk::Box {
-                                            set_orientation: gtk::Orientation::Horizontal,
-                                            set_margin_all: 16,
-                                            set_spacing: 16,
-
-                                            gtk::Image {
-                                                set_pixel_size: 40,
-                                                set_icon_name: Some("avatar-default-symbolic"),
-                                                #[watch]
-                                                set_css_classes: if model.get_active_bedrock_account().is_some() {
-                                                    &["accent"]
-                                                } else {
-                                                    &["dim-label"]
-                                                },
-                                            },
-
-                                            gtk::Box {
-                                                set_orientation: gtk::Orientation::Vertical,
-                                                set_hexpand: true,
-                                                set_spacing: 2,
-                                                set_valign: gtk::Align::Center,
-
-                                                gtk::Label {
-                                                    set_label: "Active Xbox Live Account",
-                                                    set_css_classes: &["heading"],
-                                                    set_halign: gtk::Align::Start,
-                                                },
-                                                gtk::Label {
-                                                    set_css_classes: &["title-2"],
-                                                    set_halign: gtk::Align::Start,
-                                                    set_ellipsize: gtk::pango::EllipsizeMode::End,
-                                                    #[watch]
-                                                    set_label: &model.get_active_bedrock_name(),
-                                                },
-                                                gtk::Label {
-                                                    set_css_classes: &["dim-label", "caption"],
-                                                    set_halign: gtk::Align::Start,
-                                                    #[watch]
-                                                    set_label: &model.get_active_bedrock_subtitle(),
-                                                },
-                                            },
-                                        },
-                                    },
-
-                                    // Bedrock account list or empty card
-                                    #[local_ref]
-                                    bedrock_account_list -> gtk::ListBox {
-                                        #[watch]
-                                        set_visible: !model.config.bedrock_accounts.is_empty(),
-                                        set_css_classes: &["boxed-list"],
-                                        set_selection_mode: gtk::SelectionMode::None,
-                                    },
-
-                                    gtk::Box {
-                                        #[watch]
-                                        set_visible: model.config.bedrock_accounts.is_empty(),
-                                        set_orientation: gtk::Orientation::Vertical,
-                                        set_css_classes: &["card"],
-                                        set_margin_top: 2,
-
-                                        gtk::Box {
-                                            set_orientation: gtk::Orientation::Vertical,
-                                            set_margin_all: 20,
-                                            set_spacing: 8,
-                                            set_halign: gtk::Align::Center,
-
-                                            gtk::Label {
-                                                set_label: "No Xbox Live Account Signed In",
-                                                set_css_classes: &["heading"],
-                                            },
-                                            gtk::Label {
-                                                set_label: "Sign in through Obelisk to unlock Friends, Featured Servers, Realms, and Marketplace in Bedrock Edition.",
-                                                set_css_classes: &["dim-label"],
-                                                set_wrap: true,
-                                                set_justify: gtk::Justification::Center,
-                                            },
-                                            gtk::Button {
-                                                set_label: "Sign in with Xbox",
-                                                set_css_classes: &["suggested-action", "pill"],
-                                                set_halign: gtk::Align::Center,
-                                                set_margin_top: 6,
-                                                connect_clicked[sender] => move |_| {
-                                                    let _ = sender.output(AppMsg::BedrockLoginStart);
-                                                }
-                                            },
-                                        }
-                                    },
-                                },
-                            },
-
+                        // Active Java account card (only shown when accounts exist)
+                        gtk::Box {
                             #[watch]
-                            set_visible_child_name: if model.refreshing {
-                                "loading"
-                            } else {
-                                "content"
+                            set_visible: !model.config.accounts.is_empty(),
+                            set_orientation: gtk::Orientation::Vertical,
+                            set_css_classes: &["card"],
+                            set_margin_bottom: 12,
+
+                            gtk::Box {
+                                set_orientation: gtk::Orientation::Horizontal,
+                                set_margin_all: 16,
+                                set_spacing: 16,
+
+                                gtk::Image {
+                                    set_pixel_size: 40,
+                                    #[watch]
+                                    set_paintable: model.get_active_avatar().as_ref().map(|t| t as &gtk::gdk::Texture),
+                                    #[watch]
+                                    set_icon_name: if model.get_active_avatar().is_none() { Some("avatar-default-symbolic") } else { None },
+                                    #[watch]
+                                    set_css_classes: if model.get_active_avatar().is_none() { &["accent"] } else { &[] },
+                                },
+
+                                gtk::Box {
+                                    set_orientation: gtk::Orientation::Vertical,
+                                    set_hexpand: true,
+                                    set_spacing: 2,
+                                    set_valign: gtk::Align::Center,
+
+                                    gtk::Label {
+                                        set_label: "Active Java Account",
+                                        set_css_classes: &["caption", "dim-label"],
+                                        set_halign: gtk::Align::Start,
+                                    },
+                                    gtk::Label {
+                                        set_css_classes: &["title-2"],
+                                        set_halign: gtk::Align::Start,
+                                        set_ellipsize: gtk::pango::EllipsizeMode::End,
+                                        #[watch]
+                                        set_label: &model.get_active_name(),
+                                    },
+                                    gtk::Label {
+                                        set_css_classes: &["dim-label", "caption"],
+                                        set_halign: gtk::Align::Start,
+                                        set_ellipsize: gtk::pango::EllipsizeMode::End,
+                                        #[watch]
+                                        set_label: &model.get_active_subtitle(),
+                                    },
+                                },
                             },
-                        }
-                    }
-                }
+                        },
+
+                        // Java account list or empty card
+                        #[local_ref]
+                        account_list -> gtk::ListBox {
+                            #[watch]
+                            set_visible: !model.config.accounts.is_empty(),
+                            set_css_classes: &["boxed-list"],
+                            set_selection_mode: gtk::SelectionMode::None,
+                        },
+
+                        gtk::Box {
+                            #[watch]
+                            set_visible: model.config.accounts.is_empty(),
+                            set_orientation: gtk::Orientation::Vertical,
+                            set_css_classes: &["card"],
+
+                            gtk::Box {
+                                set_orientation: gtk::Orientation::Vertical,
+                                set_margin_all: 24,
+                                set_spacing: 8,
+                                set_halign: gtk::Align::Center,
+
+                                gtk::Label {
+                                    set_label: "No Java Accounts Added",
+                                    set_css_classes: &["heading"],
+                                },
+                                gtk::Label {
+                                    set_label: "Add a Microsoft or Offline Minecraft account to launch Java Edition instances.",
+                                    set_css_classes: &["dim-label"],
+                                    set_wrap: true,
+                                    set_justify: gtk::Justification::Center,
+                                },
+                                gtk::Box {
+                                    set_orientation: gtk::Orientation::Horizontal,
+                                    set_spacing: 8,
+                                    set_halign: gtk::Align::Center,
+                                    set_margin_top: 8,
+
+                                    gtk::Button {
+                                        set_label: "Add Microsoft",
+                                        set_css_classes: &["suggested-action", "pill"],
+                                        connect_clicked[sender] => move |_| {
+                                            let _ = sender.output(AppMsg::LoginStart);
+                                        }
+                                    },
+                                    gtk::Button {
+                                        set_label: "Add Offline",
+                                        set_css_classes: &["pill"],
+                                        connect_clicked[sender] => move |_| {
+                                            let _ = sender.output(AppMsg::ShowAddOfflineDialog);
+                                        }
+                                    },
+                                }
+                            }
+                        },
+                    },
+
+                    // ═════════════════════════════════════════════════════
+                    // 2. Bedrock Edition (Xbox Live) Group
+                    // ═════════════════════════════════════════════════════
+                    adw::PreferencesGroup {
+                        set_title: "Bedrock Edition",
+                        set_description: Some("Xbox Live account for Friends, Featured Servers, Realms, and Marketplace."),
+
+                        #[wrap(Some)]
+                        set_header_suffix = &gtk::Button {
+                            #[watch]
+                            set_visible: !model.config.bedrock_accounts.is_empty(),
+                            set_valign: gtk::Align::Center,
+                            set_css_classes: &["flat"],
+                            set_tooltip_text: Some("Sign in with Xbox Live"),
+                            #[wrap(Some)]
+                            set_child = &adw::ButtonContent {
+                                set_icon_name: "list-add-symbolic",
+                                set_label: "Xbox Live",
+                            },
+                            connect_clicked[sender] => move |_| {
+                                let _ = sender.output(AppMsg::BedrockLoginStart);
+                            }
+                        },
+
+                        // Active Xbox Live account card (only shown when accounts exist)
+                        gtk::Box {
+                            #[watch]
+                            set_visible: !model.config.bedrock_accounts.is_empty(),
+                            set_orientation: gtk::Orientation::Vertical,
+                            set_css_classes: &["card"],
+                            set_margin_bottom: 12,
+
+                            gtk::Box {
+                                set_orientation: gtk::Orientation::Horizontal,
+                                set_margin_all: 16,
+                                set_spacing: 16,
+
+                                gtk::Image {
+                                    set_pixel_size: 40,
+                                    set_icon_name: Some("avatar-default-symbolic"),
+                                    #[watch]
+                                    set_css_classes: if model.get_active_bedrock_account().is_some() {
+                                        &["accent"]
+                                    } else {
+                                        &["dim-label"]
+                                    },
+                                },
+
+                                gtk::Box {
+                                    set_orientation: gtk::Orientation::Vertical,
+                                    set_hexpand: true,
+                                    set_spacing: 2,
+                                    set_valign: gtk::Align::Center,
+
+                                    gtk::Label {
+                                        set_label: "Active Xbox Live Account",
+                                        set_css_classes: &["caption", "dim-label"],
+                                        set_halign: gtk::Align::Start,
+                                    },
+                                    gtk::Label {
+                                        set_css_classes: &["title-2"],
+                                        set_halign: gtk::Align::Start,
+                                        set_ellipsize: gtk::pango::EllipsizeMode::End,
+                                        #[watch]
+                                        set_label: &model.get_active_bedrock_name(),
+                                    },
+                                    gtk::Label {
+                                        set_css_classes: &["dim-label", "caption"],
+                                        set_halign: gtk::Align::Start,
+                                        set_ellipsize: gtk::pango::EllipsizeMode::End,
+                                        #[watch]
+                                        set_label: &model.get_active_bedrock_subtitle(),
+                                    },
+                                },
+                            },
+                        },
+
+                        // Bedrock account list or empty card
+                        #[local_ref]
+                        bedrock_account_list -> gtk::ListBox {
+                            #[watch]
+                            set_visible: !model.config.bedrock_accounts.is_empty(),
+                            set_css_classes: &["boxed-list"],
+                            set_selection_mode: gtk::SelectionMode::None,
+                        },
+
+                        gtk::Box {
+                            #[watch]
+                            set_visible: model.config.bedrock_accounts.is_empty(),
+                            set_orientation: gtk::Orientation::Vertical,
+                            set_css_classes: &["card"],
+
+                            gtk::Box {
+                                set_orientation: gtk::Orientation::Vertical,
+                                set_margin_all: 24,
+                                set_spacing: 8,
+                                set_halign: gtk::Align::Center,
+
+                                gtk::Label {
+                                    set_label: "No Xbox Live Account Signed In",
+                                    set_css_classes: &["heading"],
+                                },
+                                gtk::Label {
+                                    set_label: "Sign in through Obelisk to unlock Friends, Featured Servers, Realms, and Marketplace in Bedrock Edition.",
+                                    set_css_classes: &["dim-label"],
+                                    set_wrap: true,
+                                    set_justify: gtk::Justification::Center,
+                                },
+                                gtk::Button {
+                                    set_label: "Sign in with Xbox",
+                                    set_css_classes: &["suggested-action", "pill"],
+                                    set_halign: gtk::Align::Center,
+                                    set_margin_top: 8,
+                                    connect_clicked[sender] => move |_| {
+                                        let _ = sender.output(AppMsg::BedrockLoginStart);
+                                    }
+                                },
+                            }
+                        },
+                    },
+                },
+
+                #[watch]
+                set_visible_child_name: if model.refreshing {
+                    "loading"
+                } else {
+                    "content"
+                },
             }
         }
     }
