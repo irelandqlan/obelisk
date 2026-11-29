@@ -95,7 +95,7 @@ pub struct AppModel {
     pub(crate) verifying_loading: bool,
     pub(crate) installing_modpack: bool,
     pub(crate) active_asset_subpage: Option<String>,
-    pub(crate) discover_search_visible: bool,
+    pub(crate) discover_search_bar: gtk::SearchBar,
     pub(crate) discover_search_query: String,
     pub(crate) discover_details_open: bool,
     pub(crate) discover_details_title: String,

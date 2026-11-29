@@ -355,14 +355,12 @@ impl SimpleComponent for AppModel {
                                     },
 
                                     // 2. Discover search toggle
+                                    #[name = "discover_search_btn"]
                                     pack_end = &gtk::ToggleButton {
                                         #[watch]
                                         set_visible: model.active_sidebar_page == SidebarPage::Discover && !model.discover_details_open,
                                         set_icon_name: "edit-find-symbolic",
                                         set_tooltip_text: Some("Search modpacks"),
-                                        #[watch]
-                                        set_active: model.discover_search_visible,
-                                        connect_toggled => AppMsg::ToggleDiscoverSearch,
                                     },
 
                                     // 3. Layout & Sort SplitButton (Library)
@@ -514,9 +512,8 @@ impl SimpleComponent for AppModel {
                                     },
                                 },
 
+                                #[name = "discover_search_bar"]
                                 add_top_bar = &gtk::SearchBar {
-                                    #[watch]
-                                    set_search_mode: model.discover_search_visible && model.active_sidebar_page == SidebarPage::Discover && !model.discover_details_open,
                                     #[watch]
                                     set_visible: model.active_sidebar_page == SidebarPage::Discover && !model.discover_details_open,
                                     set_key_capture_widget: Some(&root),
@@ -989,7 +986,7 @@ impl SimpleComponent for AppModel {
             verifying_loading: false,
             installing_modpack: false,
             active_asset_subpage: None,
-            discover_search_visible: false,
+            discover_search_bar: gtk::SearchBar::new(),
             discover_search_query: String::new(),
             discover_details_open: false,
             discover_details_title: String::new(),
@@ -998,6 +995,18 @@ impl SimpleComponent for AppModel {
         let widgets = view_output!();
 
         model.split_view = widgets.split_view.clone();
+        model.discover_search_bar = widgets.discover_search_bar.clone();
+
+        widgets
+            .discover_search_bar
+            .connect_entry(&widgets.discover_search_entry);
+
+        widgets
+            .discover_search_btn
+            .bind_property("active", &widgets.discover_search_bar, "search-mode-enabled")
+            .bidirectional()
+            .sync_create()
+            .build();
 
         widgets
             .split_view
