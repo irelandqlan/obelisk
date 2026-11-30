@@ -154,6 +154,24 @@ impl AppModel {
                 return;
             }
 
+            if inst.edition != crate::backend::instance::manager::InstanceEdition::Bedrock {
+                if !self.config.has_microsoft_account() {
+                    crate::frontend::toast::show_toast(
+                        &self.window,
+                        "Please sign in with a Microsoft account in Accounts before launching.",
+                    );
+                    return;
+                }
+
+                if get_active_account(&self.config).is_none() {
+                    crate::frontend::toast::show_toast(
+                        &self.window,
+                        "Please select an active account in Accounts before launching.",
+                    );
+                    return;
+                }
+            }
+
             let instance = inst.clone();
             let status = self.get_instance_status(&instance.path);
             if status != InstanceStatus::NotRunning {

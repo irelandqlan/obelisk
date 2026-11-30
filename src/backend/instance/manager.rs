@@ -378,10 +378,13 @@ fn extract_icon_to_cache(
         .strip_prefix('/')
         .unwrap_or(icon_path_in_jar);
     if let Ok(mut icon_file) = archive.by_name(clean_path) {
-        if let Some(proj_dirs) =
+        let icons_dir = if crate::config::Config::is_sandbox() {
+            Some(crate::config::Config::get_cache_dir().join("icons"))
+        } else {
             directories::ProjectDirs::from("io", "github.irelandqlan", "Obelisk")
-        {
-            let icons_dir = proj_dirs.cache_dir().join("icons");
+                .map(|proj_dirs| proj_dirs.cache_dir().join("icons"))
+        };
+        if let Some(icons_dir) = icons_dir {
             let _ = fs::create_dir_all(&icons_dir);
             let out_path = icons_dir.join(cache_filename);
             if let Ok(mut out_file) = fs::File::create(&out_path) {

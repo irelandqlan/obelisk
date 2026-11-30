@@ -8,13 +8,55 @@ use crate::config::Config;
 use crate::frontend::app::AppModel;
 use relm4::prelude::*;
 
+struct SandboxGuard(Option<std::path::PathBuf>);
+
+impl Drop for SandboxGuard {
+    fn drop(&mut self) {
+        if let Some(dir) = self.0.take() {
+            match std::fs::remove_dir_all(&dir) {
+                Ok(_) => println!("[Obelisk] Cleaned up sandbox directory: {}", dir.display()),
+                Err(e) => eprintln!(
+                    "[Obelisk] Failed to clean up sandbox directory {}: {}",
+                    dir.display(),
+                    e
+                ),
+            }
+        }
+    }
+}
+
 fn main() {
     let raw_args: Vec<String> = std::env::args().collect();
     let is_demo = raw_args.iter().any(|arg| arg == "--demo" || arg == "-d");
+    let is_sandbox = raw_args
+        .iter()
+        .any(|arg| arg == "--sandbox" || arg == "-s" || arg == "--fresh");
     let gtk_args: Vec<String> = raw_args
         .into_iter()
-        .filter(|arg| arg != "--demo" && arg != "-d")
+        .filter(|arg| {
+            arg != "--demo"
+                && arg != "-d"
+                && arg != "--sandbox"
+                && arg != "-s"
+                && arg != "--fresh"
+        })
         .collect();
+
+    let _sandbox_guard = if is_sandbox {
+        let sandbox_root =
+            std::env::temp_dir().join(format!("obelisk-sandbox-{}", std::process::id()));
+        for sub in ["config/obelisk", "data/obelisk", "cache/obelisk"] {
+            let _ = std::fs::create_dir_all(sandbox_root.join(sub));
+        }
+        println!(
+            "[Obelisk] Running in SANDBOX mode (fresh profile). Temporary data at: {}",
+            sandbox_root.display()
+        );
+        Config::enable_sandbox(sandbox_root.clone());
+        SandboxGuard(Some(sandbox_root))
+    } else {
+        SandboxGuard(None)
+    };
 
     // ── Register custom icon GResource bundle ────────────────────────────
     // The binary blob is compiled into the executable at build time so no
@@ -33,7 +75,11 @@ fn main() {
     };
     config.is_demo = is_demo;
 
-    let app = RelmApp::new("io.github.irelandqlan.Obelisk");
+    let app = if is_sandbox {
+        RelmApp::new("io.github.irelandqlan.Obelisk.Sandbox")
+    } else {
+        RelmApp::new("io.github.irelandqlan.Obelisk")
+    };
 
     // ── Register icon search path so GTK finds our bundled SVGs ──────────
     // GTK must be initialised (i.e. RelmApp created) before touching the

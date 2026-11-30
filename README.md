@@ -45,7 +45,7 @@ It uses the same instance layout (`mmc-pack.json`) as Prism Launcher and MultiMC
 - **Instance Management**: Create, edit, and launch Minecraft versions with their own mod sets, worlds, and custom settings.
 - **Mod Loaders**: Handles setup for Fabric, Forge, NeoForge, and Quilt.
 - **Modrinth Integration**: Search, download, and update mods, modpacks, resource packs, and shaders directly in the app.
-- **Accounts**: Supports both Microsoft OAuth and offline profiles.
+- **Accounts**: Requires a Microsoft account owning Minecraft; supports optional offline profiles once a Microsoft account is linked.
 - **Java Manager**: Download and manage isolated runtimes (Java 8, 17, 21, and 25) or point instances to system runtimes.
 - **Playtime Tracking**: Tracks session history and total hours per instance. Persists even if you remove an instance.
 - **Drag and Drop**: Drop `.jar` and `.zip` files straight into the editor to install them.
@@ -79,3 +79,9 @@ flatpak install io.github.irelandqlan.Obelisk.flatpak
 ### Native
 
 See [INSTALL.md](docs/INSTALL.md) for dependencies and instructions on building from source.
+
+## Privacy & Disclaimer
+
+See [PRIVACY.md](PRIVACY.md) for details on how Obelisk handles authentication tokens and local data.
+
+> **Disclaimer:** Obelisk is an unofficial, independent third-party launcher. NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.

@@ -86,6 +86,18 @@ impl SetupDialog {
         }
     }
 
+    fn is_default_storage_selected(&self) -> bool {
+        self.config.instances_path.as_ref() == Some(&crate::config::Config::default_instances_dir())
+    }
+
+    fn custom_storage_path(&self) -> Option<&PathBuf> {
+        let default_dir = crate::config::Config::default_instances_dir();
+        self.config
+            .instances_path
+            .as_ref()
+            .filter(|p| *p != &default_dir)
+    }
+
     fn has_java_version(&self, major: u32) -> bool {
         self.java_versions
             .iter()
@@ -178,6 +190,9 @@ impl SimpleComponent for SetupDialog {
             set_content_width: 580,
             set_content_height: 520,
             set_can_close: true,
+            connect_closed[sender] => move |_| {
+                sender.input(SetupInput::Close);
+            },
 
             #[wrap(Some)]
             set_child = &adw::ToolbarView {
@@ -189,7 +204,7 @@ impl SimpleComponent for SetupDialog {
                         #[watch]
                         set_subtitle: match model.current_step {
                             0 => "Welcome",
-                            1 => "Workspace Directory",
+                            1 => "Instances Folder",
                             2 => "Azure Client ID",
                             3 => "Account Configuration",
                             4 => "Java Dependencies",
@@ -236,17 +251,29 @@ impl SimpleComponent for SetupDialog {
                         }
                     },
 
-                    // Case B: Continue button (Visible when step is completed, up to step 4)
+                    // Case B: Continue button (Always visible on steps 0-1, or when steps 2-4 are completed)
                     gtk::Button {
                         #[watch]
-                        set_label: if model.current_step == 0 { "Start Setup" } else { "Continue" },
+                        set_label: if model.current_step == 0 {
+                            "Start Setup"
+                        } else if model.current_step == 1 && model.config.instances_path.is_none() {
+                            "Use Default & Continue"
+                        } else {
+                            "Continue"
+                        },
                         set_css_classes: &["suggested-action", "pill"],
                         #[watch]
-                        set_visible: model.current_step < 5 && (model.current_step == 0 || model.is_step_completed(model.current_step)),
+                        set_visible: model.current_step < 5 && (model.current_step <= 1 || model.is_step_completed(model.current_step)),
                         #[watch]
                         set_sensitive: model.installing_version.is_none(),
                         #[watch]
-                        set_tooltip_text: Some(if model.current_step == 0 { "Begin launcher configuration walkthrough" } else { "Save step and proceed to the next section" }),
+                        set_tooltip_text: Some(if model.current_step == 0 {
+                            "Begin launcher configuration walkthrough"
+                        } else if model.current_step == 1 && model.config.instances_path.is_none() {
+                            "Use the recommended default instances folder and continue"
+                        } else {
+                            "Save step and proceed to the next section"
+                        }),
                         connect_clicked[sender] => move |_| {
                             sender.input(SetupInput::NextStep);
                         }
@@ -265,12 +292,12 @@ impl SimpleComponent for SetupDialog {
                         }
                     },
 
-                    // Case D: Skip Step button (Visible when step is NOT completed)
+                    // Case D: Skip Step button (Visible on optional steps 2-4 when NOT completed)
                     gtk::Button {
                         set_label: "Skip Step",
                         set_css_classes: &["pill"],
                         #[watch]
-                        set_visible: model.current_step > 0 && model.current_step < 5 && !model.is_step_completed(model.current_step),
+                        set_visible: model.current_step > 1 && model.current_step < 5 && !model.is_step_completed(model.current_step),
                         #[watch]
                         set_sensitive: model.installing_version.is_none(),
                         set_tooltip_text: Some("Skip this step and proceed to the next section"),
@@ -312,7 +339,7 @@ impl SimpleComponent for SetupDialog {
                         },
                     },
 
-                    // ── STEP 1: Workspace Folder ──────────────────────────────
+                    // ── STEP 1: Instances Folder ──────────────────────────────
                     add_named[Some("step1")] = &gtk::Box {
                         set_orientation: gtk::Orientation::Vertical,
                         set_spacing: 24,
@@ -331,12 +358,12 @@ impl SimpleComponent for SetupDialog {
                             },
 
                             gtk::Label {
-                                set_markup: "<span size='large' weight='bold'>Workspace Folder</span>",
+                                set_markup: "<span size='large' weight='bold'>Instances Folder</span>",
                                 set_halign: gtk::Align::Center,
                             },
 
                             gtk::Label {
-                                set_label: "Choose where Obelisk will save your Minecraft game configurations, modpacks, assets, and play worlds.",
+                                set_label: "Choose where Obelisk will store your Minecraft instances, including mods, configs, and worlds.",
                                 set_wrap: true,
                                 set_justify: gtk::Justification::Center,
                                 set_max_width_chars: 50,
@@ -349,15 +376,38 @@ impl SimpleComponent for SetupDialog {
                             set_selection_mode: gtk::SelectionMode::None,
 
                             adw::ActionRow {
-                                set_title: "Default App Storage (Recommended)",
+                                set_title: "Default Location (Recommended)",
                                 set_subtitle: &format!("{}", crate::config::Config::default_instances_dir().display()),
                                 add_prefix = &gtk::Image {
-                                    set_icon_name: Some("folder-saved-search-symbolic"),
+                                    #[watch]
+                                    set_icon_name: Some(if model.is_default_storage_selected() {
+                                        "object-select-symbolic"
+                                    } else {
+                                        "folder-saved-search-symbolic"
+                                    }),
+                                    #[watch]
+                                    set_css_classes: if model.is_default_storage_selected() {
+                                        &["success"]
+                                    } else {
+                                        &["dim-label"]
+                                    },
                                 },
                                 add_suffix = &gtk::Button {
-                                    set_label: "Use Default",
+                                    #[watch]
+                                    set_label: if model.is_default_storage_selected() {
+                                        "Selected"
+                                    } else {
+                                        "Use Default"
+                                    },
                                     set_valign: gtk::Align::Center,
-                                    set_css_classes: &["suggested-action"],
+                                    #[watch]
+                                    set_sensitive: !model.is_default_storage_selected(),
+                                    #[watch]
+                                    set_css_classes: if model.config.instances_path.is_none() {
+                                        &["suggested-action"]
+                                    } else {
+                                        &[]
+                                    },
                                     connect_clicked[sender] => move |_| {
                                         let default_path = crate::config::Config::default_instances_dir();
                                         sender.input(SetupInput::SetInstancesPath(default_path));
@@ -368,7 +418,7 @@ impl SimpleComponent for SetupDialog {
                             adw::ActionRow {
                                 set_title: "Custom Folder or External Drive",
                                 #[watch]
-                                set_subtitle: &if let Some(ref path) = model.config.instances_path {
+                                set_subtitle: &if let Some(path) = model.custom_storage_path() {
                                     if crate::config::is_portal_path(path) {
                                         format!("⚠️ Virtual portal path: {}\n(Requires Flatseal permission for game launch)", path.display())
                                     } else {
@@ -379,8 +429,8 @@ impl SimpleComponent for SetupDialog {
                                 },
                                 add_prefix = &gtk::Image {
                                     #[watch]
-                                    set_icon_name: Some(if model.config.instances_path.is_some() {
-                                        if model.config.instances_path.as_ref().map(|p| crate::config::is_portal_path(p)).unwrap_or(false) {
+                                    set_icon_name: Some(if let Some(path) = model.custom_storage_path() {
+                                        if crate::config::is_portal_path(path) {
                                             "dialog-warning-symbolic"
                                         } else {
                                             "object-select-symbolic"
@@ -389,8 +439,8 @@ impl SimpleComponent for SetupDialog {
                                         "folder-open-symbolic"
                                     }),
                                     #[watch]
-                                    set_css_classes: if model.config.instances_path.is_some() {
-                                        if model.config.instances_path.as_ref().map(|p| crate::config::is_portal_path(p)).unwrap_or(false) {
+                                    set_css_classes: if let Some(path) = model.custom_storage_path() {
+                                        if crate::config::is_portal_path(path) {
                                             &["warning"]
                                         } else {
                                             &["success"]
@@ -400,9 +450,14 @@ impl SimpleComponent for SetupDialog {
                                     },
                                 },
                                 add_suffix = &gtk::Button {
-                                    set_label: "Browse Folder",
+                                    #[watch]
+                                    set_label: if model.custom_storage_path().is_some() {
+                                        "Change Folder"
+                                    } else {
+                                        "Browse Folder"
+                                    },
                                     set_valign: gtk::Align::Center,
-                                    set_tooltip_text: Some("Browse local directories to select a workspace folder"),
+                                    set_tooltip_text: Some("Browse local directories to select an instances folder"),
                                     connect_clicked[root, sender] => move |_| {
                                         let _ = &root;
                                         let dialog = gtk::FileDialog::builder()
@@ -423,7 +478,7 @@ impl SimpleComponent for SetupDialog {
                         },
 
                         gtk::Label {
-                            set_label: "Information: Choosing a fast SSD directory will drastically speed up game load times and assets extraction processes.",
+                            set_label: "Tip: Storing instances on an SSD significantly improves modpack loading and asset extraction speeds.",
                             set_wrap: true,
                             set_max_width_chars: 50,
                             set_css_classes: &["dim-label"],
@@ -455,7 +510,7 @@ impl SimpleComponent for SetupDialog {
                             },
 
                             gtk::Label {
-                                set_label: "Obelisk relies on Microsoft OAuth to authenticate official profiles. To guarantee ultimate sovereignty and security, you can input a personal Azure Application Client ID.",
+                                set_label: "Obelisk uses Microsoft OAuth to sign in to Minecraft. Enter a Minecraft-approved Azure Application Client ID to enable Microsoft login.",
                                 set_wrap: true,
                                 set_justify: gtk::Justification::Center,
                                 set_max_width_chars: 50,
@@ -485,11 +540,11 @@ impl SimpleComponent for SetupDialog {
                             set_margin_end: 8,
 
                             gtk::Label {
-                                set_markup: "<span size='small' weight='semibold'>Why should I configure a Client ID?</span>",
+                                set_markup: "<span size='small' weight='semibold'>About Microsoft Client IDs</span>",
                                 set_halign: gtk::Align::Start,
                             },
                             gtk::Label {
-                                set_markup: "Microsoft authentication requires registering a Client ID. You can easily generate a free personal ID by navigating to the <b>Microsoft Azure Portal</b>, registering an application as a Mobile/Desktop client, and registering the redirect URI to <tt>https://login.live.com/oauth20_desktop.srf</tt>. If you plan on playing purely offline mode, you can skip this step.",
+                                set_markup: "Microsoft authentication requires a Client ID approved for Minecraft Services (Xbox Live) access. Obelisk does not bundle a built-in key yet, so you must provide an approved Azure Client ID to sign in. Newly created Azure App Registrations require approval from Mojang before they can authenticate with Minecraft.",
                                 set_wrap: true,
                                 set_max_width_chars: 60,
                                 set_css_classes: &["dim-label"],
@@ -521,7 +576,7 @@ impl SimpleComponent for SetupDialog {
                             },
 
                             gtk::Label {
-                                set_label: "Configure an account profile to identify you when launching Minecraft games. Choose Microsoft accounts for multiplayer servers, or Offline accounts for local networks.",
+                                set_label: "Sign in with a Microsoft account owning Minecraft to launch the game. Once a Microsoft account is linked, you can also create optional offline profiles.",
                                 set_wrap: true,
                                 set_justify: gtk::Justification::Center,
                                 set_max_width_chars: 50,
@@ -570,7 +625,14 @@ impl SimpleComponent for SetupDialog {
                                 set_label: "Add Offline Account",
                                 set_css_classes: &["pill"],
                                 set_icon_name: "network-offline-symbolic",
-                                set_tooltip_text: Some("Configure a local offline profile for playing without a Microsoft account"),
+                                #[watch]
+                                set_sensitive: model.config.has_microsoft_account(),
+                                #[watch]
+                                set_tooltip_text: Some(if model.config.has_microsoft_account() {
+                                    "Configure a local offline profile"
+                                } else {
+                                    "Sign in with a Microsoft account first to enable offline profiles"
+                                }),
                                 #[wrap(Some)]
                                 set_popover: offline_popover = &gtk::Popover {
                                     gtk::Box {
@@ -929,8 +991,13 @@ impl SimpleComponent for SetupDialog {
                 }
             }
             SetupInput::Close => {
-                self.visible = false;
-                sender.input(SetupInput::CancelInstall);
+                if self.visible {
+                    self.visible = false;
+                    sender.input(SetupInput::CancelInstall);
+                    sender
+                        .output(SetupOutput::ConfigUpdated(Box::new(self.config.clone())))
+                        .ok();
+                }
             }
             SetupInput::UpdateConfig(config) => {
                 self.config = config;
@@ -946,6 +1013,12 @@ impl SimpleComponent for SetupDialog {
                 }
             }
             SetupInput::NextStep => {
+                if self.current_step == 1 && self.config.instances_path.is_none() {
+                    let default_path = crate::config::Config::default_instances_dir();
+                    self.config.instances_path = Some(default_path);
+                    let _ = self.config.save();
+                    sender.input(SetupInput::RefreshJava);
+                }
                 if self.current_step < 5 {
                     self.current_step += 1;
                 }
@@ -958,9 +1031,6 @@ impl SimpleComponent for SetupDialog {
             SetupInput::SetInstancesPath(path) => {
                 self.config.instances_path = Some(path);
                 let _ = self.config.save();
-                sender
-                    .output(SetupOutput::ConfigUpdated(Box::new(self.config.clone())))
-                    .ok();
                 sender.input(SetupInput::RefreshJava); // Refresh Java as path is now set
             }
             SetupInput::SetClientId(id) => {
@@ -984,6 +1054,9 @@ impl SimpleComponent for SetupDialog {
                 self.offline_username = name;
             }
             SetupInput::AddOfflineAccount => {
+                if !self.config.has_microsoft_account() {
+                    return;
+                }
                 let name = self.offline_username.trim().to_string();
                 if !name.is_empty() {
                     let account = create_offline_account(&name);

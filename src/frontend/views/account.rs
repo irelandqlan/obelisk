@@ -585,7 +585,7 @@ impl Component for AccountView {
                                     set_css_classes: &["heading"],
                                 },
                                 gtk::Label {
-                                    set_label: "Add a Microsoft or Offline Minecraft account to launch Java Edition instances.",
+                                    set_label: "Sign in with a Microsoft account to launch Java Edition instances. Offline profiles can be added once a Microsoft account is linked.",
                                     set_css_classes: &["dim-label"],
                                     set_wrap: true,
                                     set_justify: gtk::Justification::Center,
@@ -606,6 +606,14 @@ impl Component for AccountView {
                                     gtk::Button {
                                         set_label: "Add Offline",
                                         set_css_classes: &["pill"],
+                                        #[watch]
+                                        set_sensitive: model.config.has_microsoft_account(),
+                                        #[watch]
+                                        set_tooltip_text: Some(if model.config.has_microsoft_account() {
+                                            "Create a local offline profile"
+                                        } else {
+                                            "Sign in with a Microsoft account first to enable offline profiles"
+                                        }),
                                         connect_clicked[sender] => move |_| {
                                             let _ = sender.output(AppMsg::ShowAddOfflineDialog);
                                         }
