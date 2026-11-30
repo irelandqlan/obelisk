@@ -182,6 +182,13 @@ impl AppModel {
     }
 
     pub(crate) fn handle_add_offline_account(&mut self, username: String) {
+        if !self.config.has_microsoft_account() {
+            crate::frontend::toast::show_toast(
+                &self.window,
+                "Please sign in with a Microsoft account before adding an offline profile.",
+            );
+            return;
+        }
         let account = create_offline_account(&username);
         let name = account.username.clone();
         add_account(&mut self.config, account);
@@ -215,6 +222,13 @@ impl AppModel {
     }
 
     pub(crate) fn handle_show_add_offline_dialog(&self, sender: &ComponentSender<AppModel>) {
+        if !self.config.has_microsoft_account() {
+            crate::frontend::toast::show_toast(
+                &self.window,
+                "Please sign in with a Microsoft account before adding an offline profile.",
+            );
+            return;
+        }
         let dialog = adw::AlertDialog::builder()
             .heading("Add Offline Account")
             .body("Enter a username for offline play.")

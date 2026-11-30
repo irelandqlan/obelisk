@@ -625,7 +625,14 @@ impl SimpleComponent for SetupDialog {
                                 set_label: "Add Offline Account",
                                 set_css_classes: &["pill"],
                                 set_icon_name: "network-offline-symbolic",
-                                set_tooltip_text: Some("Configure a local offline profile for playing without a Microsoft account"),
+                                #[watch]
+                                set_sensitive: model.config.has_microsoft_account(),
+                                #[watch]
+                                set_tooltip_text: Some(if model.config.has_microsoft_account() {
+                                    "Configure a local offline profile"
+                                } else {
+                                    "Sign in with a Microsoft account first to enable offline profiles"
+                                }),
                                 #[wrap(Some)]
                                 set_popover: offline_popover = &gtk::Popover {
                                     gtk::Box {
@@ -1047,6 +1054,9 @@ impl SimpleComponent for SetupDialog {
                 self.offline_username = name;
             }
             SetupInput::AddOfflineAccount => {
+                if !self.config.has_microsoft_account() {
+                    return;
+                }
                 let name = self.offline_username.trim().to_string();
                 if !name.is_empty() {
                     let account = create_offline_account(&name);

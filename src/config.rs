@@ -81,6 +81,13 @@ pub fn is_portal_path(path: &Path) -> bool {
 }
 
 impl Config {
+    /// Returns true if at least one Microsoft account is configured.
+    pub fn has_microsoft_account(&self) -> bool {
+        self.accounts
+            .iter()
+            .any(|a| a.account_type == crate::backend::auth::microsoft::AccountType::Microsoft)
+    }
+
     /// Enables an isolated temporary root for config, data, and cache directories.
     pub fn enable_sandbox(root: PathBuf) {
         let _ = SANDBOX_ROOT.set(root);

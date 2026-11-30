@@ -35,7 +35,7 @@ impl AppModel {
             .website("https://github.com/irelandqlan/obelisk")
             .issue_url("https://github.com/irelandqlan/obelisk/issues")
             .comments(
-                "A modern Minecraft instance manager built with Rust and GTK4/Libadwaita. Designed around the same format as MultiMC/PolyMC/Prism Launcher, for compatibility.",
+                "A modern Minecraft instance manager built with Rust and GTK4/Libadwaita. Designed around the same format as MultiMC/PolyMC/Prism Launcher, for compatibility.\n\nNOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.",
             )
             .build();
         about.present(Some(&self.window));

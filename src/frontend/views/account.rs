@@ -341,7 +341,7 @@ impl Component for AccountView {
 
                                 add_named[Some("empty")] = &adw::StatusPage {
                                     set_title: "No Accounts Added",
-                                    set_description: Some("Add a Microsoft or Offline Minecraft account to start playing."),
+                                    set_description: Some("Sign in with a Microsoft account to start playing. Offline profiles can be added once a Microsoft account is linked."),
                                     set_icon_name: Some("avatar-default-symbolic"),
                                     set_vexpand: true,
 
@@ -362,6 +362,14 @@ impl Component for AccountView {
                                         gtk::Button {
                                             set_label: "Add Offline Account",
                                             set_css_classes: &["pill"],
+                                            #[watch]
+                                            set_sensitive: model.config.has_microsoft_account(),
+                                            #[watch]
+                                            set_tooltip_text: Some(if model.config.has_microsoft_account() {
+                                                "Create a local offline profile"
+                                            } else {
+                                                "Sign in with a Microsoft account first to enable offline profiles"
+                                            }),
                                             connect_clicked[sender] => move |_| {
                                                 let _ = sender.output(AppMsg::ShowAddOfflineDialog);
                                             }
