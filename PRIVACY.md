@@ -1,30 +1,30 @@
-# Privacy Policy for Obelisk
+# Privacy Policy
 
-**Last updated:** November 30, 2026
+**Last updated:** December 12, 2026
 
-Obelisk is an open-source, local-first Minecraft launcher for Linux. Your privacy is respected by design: Obelisk does not operate any analytics, telemetry, crash-reporting, or user-tracking servers.
+Obelisk is a local-first, open-source Minecraft launcher. There's no telemetry, no analytics, no crash reporting, and no backend server of mine collecting anything about you.
 
-## Data Stored Locally
+## What's Stored on Your Device
 
-All application data is stored exclusively on your device in your local configuration, data, and cache directories (such as `~/.config/obelisk`, `~/.local/share/obelisk`, and `~/.cache/obelisk`):
+Everything Obelisk saves stays on your machine in its standard config, data, and cache folders (`~/.config/obelisk`, `~/.local/share/obelisk`, `~/.cache/obelisk` on native builds, or under `~/.var/app/io.github.irelandqlan.Obelisk/` in Flatpak unless you're using host directories):
 
-- **Account & Authentication Tokens:** When you sign in with Microsoft, your OAuth2 access token, refresh token, Minecraft profile UUID, username, and skin/cape metadata are stored locally in `config.json` so you stay signed in and can launch Minecraft.
-- **Game Instances & Playtime:** Your Minecraft instances, mods, worlds, logs, and playtime statistics (`playtime.json`) are stored locally on your machine.
+- **Accounts (`config.json`):** When you sign in with Microsoft, Obelisk saves your username, Minecraft UUID, OAuth access/refresh tokens, token expiry, and account type (Microsoft or Offline) locally in `config.json` so you don't have to sign in every launch. If you enter your own Azure Client ID, that's stored in `config.json` too.
+- **Game Data & Playtime:** Your instances, mods, worlds, logs, cached skins/icons, and playtime history (`playtime.json`) all stay local.
 
-Obelisk never transmits your credentials, tokens, or personal data to the developer or any third-party analytics service.
+None of your credentials, tokens, or personal data are ever sent to me or any third-party tracking service.
 
-## Network Requests
+## Where Obelisk Connects
 
-Obelisk only makes direct HTTPS requests from your device to the services required for launcher functionality:
+Obelisk only talks directly from your machine to the services needed to actually run the launcher:
 
-- **Microsoft & Xbox Live (`login.microsoftonline.com`, `user.auth.xboxlive.com`, `xsts.auth.xboxlive.com`):** Used solely to authenticate your Microsoft account via OAuth2 Device Code flow (scopes: `XboxLive.signin offline_access`).
-- **Mojang / Minecraft Services (`api.minecraftservices.com`, `launchermeta.mojang.com`, `piston-meta.mojang.com`, `resources.download.minecraft.net`, `libraries.minecraft.net`):** Used to verify game ownership, fetch your Minecraft profile/skins/capes, and download official Minecraft game files.
-- **Mod Repositories & Loaders (Modrinth, Fabric, Forge, NeoForge, Quilt, Adoptium/Java runtimes):** Used when you search for or install mods, modpacks, mod loaders, or Java runtimes.
+- **Microsoft & Xbox Live** (`login.microsoftonline.com`, `user.auth.xboxlive.com`, `xsts.auth.xboxlive.com`) — for signing in via OAuth2 Device Code flow (`XboxLive.signin offline_access`).
+- **Mojang / Minecraft Services** (`api.minecraftservices.com`, `launchermeta.mojang.com`, `piston-meta.mojang.com`, `resources.download.minecraft.net`, `libraries.minecraft.net`) — for verifying game ownership, fetching your profile/skins/capes, and downloading Minecraft files.
+- **Mod & Runtime Sources** (Modrinth, Fabric, Forge, NeoForge, Quilt, Adoptium) — when you browse/download mods, modpacks, loaders, or Java runtimes.
 
-## Removing Your Data
+## Deleting Your Data
 
-You can remove an account from Obelisk at any time via **Accounts**, which deletes its stored tokens from `config.json`. You can remove all Obelisk data by deleting your local Obelisk config, data, and cache directories.
+Removing an account in **Accounts** deletes its tokens from `config.json`. If you want to wipe everything, just delete Obelisk's local config, data, and cache directories.
 
-## Contact
+## Questions
 
-If you have questions about this privacy policy, please open an issue on the [Obelisk GitHub repository](https://github.com/irelandqlan/obelisk/issues).
+If anything here is unclear or you have a question, open an issue on the [Obelisk GitHub repo](https://github.com/irelandqlan/obelisk/issues).
