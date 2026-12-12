@@ -1,0 +1,20 @@
+name: Question / General
+description: Ask a question, get help with setup, or start a general discussion
+labels: ["question"]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: What's on your mind?
+      description: Ask your question or describe what you need help with.
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Setup details (optional)
+      description: Flatpak vs. native, distro, Obelisk version, etc. if relevant.
+      placeholder: e.g. Flatpak, Arch Linux, Obelisk 0.6.3
+    validations:
+      required: false

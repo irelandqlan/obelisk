@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Roadmap
+    url: https://github.com/irelandqlan/obelisk/blob/master/docs/ROADMAP.md
+    about: See major planned features and goals before opening a request.
+  - name: Install & Setup Guide
+    url: https://github.com/irelandqlan/obelisk/blob/master/docs/INSTALL.md
+    about: Dependencies and instructions for building or installing Obelisk.

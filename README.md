@@ -10,10 +10,12 @@
     <a href="https://gtk.org/"><img src="https://img.shields.io/badge/GTK-4-3584e4?style=flat&logo=gnome&logoColor=white" alt="GTK4"></a>
     <a href="https://gnome.pages.gitlab.gnome.org/libadwaita/"><img src="https://img.shields.io/badge/Libadwaita-1.x-3584e4?style=flat" alt="Libadwaita"></a>
     <a href="https://flatpak.org/"><img src="https://img.shields.io/badge/Flatpak-GNOME_50-4b89dc?style=flat&logo=flatpak&logoColor=white" alt="Flatpak"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue?style=flat" alt="License: GPLv3"></a>
   </p>
 
   <p>
     <a href="docs/INSTALL.md">Install</a> &bull;
+    <a href="docs/ROADMAP.md">Roadmap</a> &bull;
     <a href="docs/DEVELOPMENT.md">Development</a> &bull;
     <a href="docs/SCREENSHOTS.md">Screenshots</a> &bull;
     <a href="https://github.com/irelandqlan/obelisk/issues">Issues</a>
@@ -58,6 +60,8 @@ It uses the same instance layout (`mmc-pack.json`) as Prism Launcher and MultiMC
 - **Client ID Requirement**: Microsoft login currently requires providing your own Azure Client ID during initial setup.
 - **Flatpak File Permissions**: If your instances are on some other drive, you might need to give extra permissions (via Flatseal or whatever method you prefer)
 
+See [docs/ROADMAP.md](docs/ROADMAP.md) and [GitHub Milestones](https://github.com/irelandqlan/obelisk/milestones) for what's planned next.
+
 ## Architecture
 
 - **Language**: [Rust](https://www.rust-lang.org/)
@@ -80,8 +84,10 @@ flatpak install io.github.irelandqlan.Obelisk.flatpak
 
 See [INSTALL.md](docs/INSTALL.md) for dependencies and instructions on building from source.
 
-## Privacy & Disclaimer
+## Privacy, License & Disclaimer
 
-See [PRIVACY.md](PRIVACY.md) for details on how Obelisk handles authentication tokens and local data.
+- **Privacy:** See [PRIVACY.md](PRIVACY.md) for how Obelisk handles authentication tokens and local data.
+- **License:** Obelisk is licensed under the [GNU General Public License v3.0](LICENSE).
+- **Contributing:** Interested in helping out? Check out [CONTRIBUTING.md](CONTRIBUTING.md).
 
 > **Disclaimer:** Obelisk is an unofficial, independent third-party launcher. NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.

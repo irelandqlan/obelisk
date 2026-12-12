@@ -1,0 +1,63 @@
+name: Bug Report
+description: Report a crash, visual glitch, or something not working as expected
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for taking the time to report a bug! Please fill out what you can below.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear description of the bug and what you expected to happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: How can we trigger this?
+      placeholder: |
+        1. Open Obelisk
+        2. Go to ...
+        3. Click ...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install-method
+    attributes:
+      label: Installation method
+      options:
+        - Flatpak (.flatpak bundle)
+        - Native build (cargo / from source)
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Obelisk version
+      placeholder: e.g. 0.6.3 or commit hash
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: OS & Desktop Environment
+      placeholder: e.g. Fedora 42 / GNOME 48 (Wayland)
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Paste any terminal output, crash logs, or drag-and-drop screenshots here. Remember to remove any tokens or personal paths if needed.
+      render: shell
+    validations:
+      required: false
