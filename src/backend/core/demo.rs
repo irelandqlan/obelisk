@@ -16,6 +16,8 @@ pub fn create_demo_config() -> Config {
 
     Config {
         instances_path: Some(instances_dir.clone()),
+        bedrock_instances_path: Some(demo_dir.join("bedrock_instances")),
+        bedrock_runtime_path: None,
         shared_data_path: Some(demo_dir.join("shared")),
         minecraft_data_path: demo_dir.join("minecraft"),
         java_path: Some(PathBuf::from("/usr/bin/java")),
@@ -24,6 +26,8 @@ pub fn create_demo_config() -> Config {
         microsoft_client_id: Some("demo-client-id".to_string()),
         accounts: create_demo_accounts(),
         active_account_uuid: Some("demo-steve-uuid".to_string()),
+        bedrock_accounts: Vec::new(),
+        active_bedrock_account_xuid: None,
         default_instance_icon: None,
         total_playtime: (142 + 78 + 24 + 31 + 6) * 3600,
         preferred_view_type: PreferredViewType::Grid,
@@ -200,6 +204,11 @@ pub fn create_demo_instances() -> Vec<Instance> {
         instances.push(Instance {
             name: name.to_string(),
             path: inst_path,
+            edition: crate::backend::instance::manager::InstanceEdition::Java,
+            bedrock_channel: None,
+            bedrock_runtime_override: None,
+            bedrock_game_dir: None,
+            use_isolated_prefix: false,
             icon_key: None,
             total_time_played: playtime,
             last_launched: last_launch,

@@ -46,3 +46,8 @@ modules:
     sources:
       - type: dir
         path: ..
+        skip:
+          - target
+          - .flatpak-builder
+          - build-dir
+          - .git

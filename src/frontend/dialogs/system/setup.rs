@@ -510,7 +510,7 @@ impl SimpleComponent for SetupDialog {
                             },
 
                             gtk::Label {
-                                set_label: "Obelisk relies on Microsoft OAuth to authenticate official profiles. To guarantee ultimate sovereignty and security, you can input a personal Azure Application Client ID.",
+                                set_label: "Obelisk uses Microsoft OAuth to sign in to Minecraft. Enter a Minecraft-approved Azure Application Client ID to enable Microsoft login.",
                                 set_wrap: true,
                                 set_justify: gtk::Justification::Center,
                                 set_max_width_chars: 50,
@@ -540,11 +540,11 @@ impl SimpleComponent for SetupDialog {
                             set_margin_end: 8,
 
                             gtk::Label {
-                                set_markup: "<span size='small' weight='semibold'>Why should I configure a Client ID?</span>",
+                                set_markup: "<span size='small' weight='semibold'>About Microsoft Client IDs</span>",
                                 set_halign: gtk::Align::Start,
                             },
                             gtk::Label {
-                                set_markup: "Microsoft authentication requires registering a Client ID. You can easily generate a free personal ID by navigating to the <b>Microsoft Azure Portal</b>, registering an application as a Mobile/Desktop client, and registering the redirect URI to <tt>https://login.live.com/oauth20_desktop.srf</tt>. If you plan on playing purely offline mode, you can skip this step.",
+                                set_markup: "Microsoft authentication requires a Client ID approved for Minecraft Services (Xbox Live) access. Obelisk does not bundle a built-in key yet, so you must provide an approved Azure Client ID to sign in. Newly created Azure App Registrations require approval from Mojang before they can authenticate with Minecraft.",
                                 set_wrap: true,
                                 set_max_width_chars: 60,
                                 set_css_classes: &["dim-label"],
@@ -576,7 +576,7 @@ impl SimpleComponent for SetupDialog {
                             },
 
                             gtk::Label {
-                                set_label: "Configure an account profile to identify you when launching Minecraft games. Choose Microsoft accounts for multiplayer servers, or Offline accounts for local networks.",
+                                set_label: "Sign in with a Microsoft account owning Minecraft to launch the game. Once a Microsoft account is linked, you can also create optional offline profiles.",
                                 set_wrap: true,
                                 set_justify: gtk::Justification::Center,
                                 set_max_width_chars: 50,

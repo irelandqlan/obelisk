@@ -154,20 +154,22 @@ impl AppModel {
                 return;
             }
 
-            if !self.config.has_microsoft_account() {
-                crate::frontend::toast::show_toast(
-                    &self.window,
-                    "Please sign in with a Microsoft account in Accounts before launching.",
-                );
-                return;
-            }
+            if inst.edition != crate::backend::instance::manager::InstanceEdition::Bedrock {
+                if !self.config.has_microsoft_account() {
+                    crate::frontend::toast::show_toast(
+                        &self.window,
+                        "Please sign in with a Microsoft account in Accounts before launching.",
+                    );
+                    return;
+                }
 
-            if get_active_account(&self.config).is_none() {
-                crate::frontend::toast::show_toast(
-                    &self.window,
-                    "Please select an active account in Accounts before launching.",
-                );
-                return;
+                if get_active_account(&self.config).is_none() {
+                    crate::frontend::toast::show_toast(
+                        &self.window,
+                        "Please select an active account in Accounts before launching.",
+                    );
+                    return;
+                }
             }
 
             let instance = inst.clone();
@@ -218,6 +220,235 @@ impl AppModel {
                 let start_time_chrono = Utc::now();
                 let start_time = std::time::Instant::now();
                 let mut options = options;
+
+                // 0. Bedrock Edition (Windows GDK via GDK-Proton / WineGDK) launch path
+                if instance.edition == crate::backend::instance::manager::InstanceEdition::Bedrock {
+                    let bedrock_data_dir = config_clone.bedrock_data_dir();
+
+                    let has_runtime = crate::backend::runtime::bedrock::resolve_bedrock_runtime(
+                        instance.bedrock_runtime_override.as_deref(),
+                        config_clone.bedrock_runtime_path.as_deref(),
+                        &bedrock_data_dir,
+                    )
+                    .is_some();
+                    let has_game =
+                        crate::backend::instance::bedrock_launcher::resolve_instance_game_executable(
+                            &instance,
+                            &bedrock_data_dir,
+                        )
+                        .is_some();
+
+                    if !has_runtime || !has_game {
+                        let _ = sender_clone.send(AppMsg::ConsoleLog(
+                            instance_path.clone(),
+                            "Missing Bedrock GDK runtime or game files. Queuing download in Download Manager...\n".to_string(),
+                        ));
+                        let _ = sender_clone.send(AppMsg::ProcessFinished(
+                            instance_path.clone(),
+                            0,
+                            start_time_chrono,
+                            Utc::now(),
+                        ));
+                        let channel = instance
+                            .bedrock_channel
+                            .unwrap_or(crate::backend::instance::manager::BedrockChannel::Stable);
+                        let version = instance
+                            .minecraft_version
+                            .clone()
+                            .unwrap_or_else(|| "latest".to_string());
+                        let _ = sender_clone.send(AppMsg::BedrockDownloadStart {
+                            channel,
+                            version,
+                            instance_runtime_override: instance.bedrock_runtime_override.clone(),
+                            custom_game_dir: instance.bedrock_game_dir.clone(),
+                        });
+                        return;
+                    }
+
+                    let (preauth_device_path, msa_refresh_token) = if let Some(acct) =
+                        crate::backend::auth::bedrock::get_active_bedrock_account(&config_clone)
+                    {
+                        let _ = sender_clone.send(AppMsg::ConsoleLog(
+                            instance_path.clone(),
+                            format!("Preparing Xbox Live session for {}...\n", acct.gamertag),
+                        ));
+                        match crate::backend::auth::bedrock::prepare_bedrock_session(
+                            &bedrock_data_dir,
+                            acct,
+                        ) {
+                            Ok((updated_acct, preauth_path)) => {
+                                if updated_acct.refresh_token != acct.refresh_token
+                                    || updated_acct.gamertag != acct.gamertag
+                                {
+                                    let _ = sender_clone.send(AppMsg::BedrockAccountUpdated(
+                                        updated_acct.clone(),
+                                    ));
+                                }
+                                (Some(preauth_path), Some(updated_acct.refresh_token))
+                            }
+                            Err(e) => {
+                                let _ = sender_clone.send(AppMsg::ConsoleLog(
+                                    instance_path.clone(),
+                                    format!(
+                                        "Xbox Live pre-auth failed ({}). Launching in offline mode...\n",
+                                        e
+                                    ),
+                                ));
+                                (None, None)
+                            }
+                        }
+                    } else {
+                        let _ = sender_clone.send(AppMsg::ConsoleLog(
+                            instance_path.clone(),
+                            "No Bedrock Xbox Live account signed in — launching in offline mode. Sign in under Accounts for Friends, Servers & Realms.\n".to_string(),
+                        ));
+                        (None, None)
+                    };
+
+                    let bedrock_opts = crate::backend::instance::bedrock_launcher::BedrockLaunchOptions {
+                        bedrock_data_dir: bedrock_data_dir.clone(),
+                        global_runtime_override: config_clone.bedrock_runtime_path.clone(),
+                        preauth_device_path,
+                        msa_refresh_token,
+                    };
+
+                    let _ = sender_clone.send(AppMsg::ConsoleLog(
+                        instance_path.clone(),
+                        format!("Launching Bedrock instance '{}' via GDK-Proton/WineGDK...\n", instance.name),
+                    ));
+
+                    match crate::backend::instance::bedrock_launcher::launch_bedrock_instance(
+                        &instance,
+                        &bedrock_opts,
+                    ) {
+                        Ok(mut child) => {
+                            let stdout = child.stdout.take();
+                            let stderr = child.stderr.take();
+                            {
+                                let mut guard = game_process.lock().unwrap();
+                                *guard = Some(child);
+                            }
+
+                            let _ = sender_clone.send(AppMsg::InstanceLaunched(
+                                instance_path.clone(),
+                                start_time_chrono.timestamp() as u64,
+                            ));
+
+                            let s_out = sender_clone.clone();
+                            let ip_out = instance_path.clone();
+                            if let Some(out) = stdout {
+                                thread::spawn(move || {
+                                    let mut reader = BufReader::new(out);
+                                    let mut line = String::new();
+                                    let mut batch = String::new();
+                                    let mut last_send = std::time::Instant::now();
+                                    while let Ok(n) = reader.read_line(&mut line) {
+                                        if n == 0 {
+                                            break;
+                                        }
+                                        batch.push_str(&line);
+                                        line.clear();
+                                        if batch.len() >= 8192
+                                            || last_send.elapsed()
+                                                >= std::time::Duration::from_millis(100)
+                                        {
+                                            let _ = s_out.send(AppMsg::ConsoleLog(
+                                                ip_out.clone(),
+                                                std::mem::take(&mut batch),
+                                            ));
+                                            last_send = std::time::Instant::now();
+                                        }
+                                    }
+                                    if !batch.is_empty() {
+                                        let _ = s_out.send(AppMsg::ConsoleLog(ip_out, batch));
+                                    }
+                                });
+                            }
+
+                            let s_err = sender_clone.clone();
+                            let ip_err = instance_path.clone();
+                            if let Some(err) = stderr {
+                                thread::spawn(move || {
+                                    let mut reader = BufReader::new(err);
+                                    let mut line = String::new();
+                                    let mut batch = String::new();
+                                    let mut last_send = std::time::Instant::now();
+                                    while let Ok(n) = reader.read_line(&mut line) {
+                                        if n == 0 {
+                                            break;
+                                        }
+                                        batch.push_str(&line);
+                                        line.clear();
+                                        if batch.len() >= 8192
+                                            || last_send.elapsed()
+                                                >= std::time::Duration::from_millis(100)
+                                        {
+                                            let _ = s_err.send(AppMsg::ConsoleLog(
+                                                ip_err.clone(),
+                                                std::mem::take(&mut batch),
+                                            ));
+                                            last_send = std::time::Instant::now();
+                                        }
+                                    }
+                                    if !batch.is_empty() {
+                                        let _ = s_err.send(AppMsg::ConsoleLog(ip_err, batch));
+                                    }
+                                });
+                            }
+
+                            loop {
+                                let is_done = {
+                                    let mut guard = game_process.lock().unwrap();
+                                    if let Some(ref mut c) = *guard {
+                                        match c.try_wait() {
+                                            Ok(Some(status)) => Some(status),
+                                            Ok(None) => None,
+                                            Err(_) => Some(std::process::ExitStatus::default()),
+                                        }
+                                    } else {
+                                        Some(std::process::ExitStatus::default())
+                                    }
+                                };
+
+                                if let Some(exit_status) = is_done {
+                                    let duration = start_time.elapsed().as_secs();
+                                    let mut guard = game_process.lock().unwrap();
+                                    *guard = None;
+
+                                    let _ = sender_clone.send(AppMsg::ConsoleLog(
+                                        instance_path.clone(),
+                                        format!("\nBedrock process exited with status: {}\n", exit_status),
+                                    ));
+                                    let _ = sender_clone.send(AppMsg::ProcessFinished(
+                                        instance_path.clone(),
+                                        duration,
+                                        start_time_chrono,
+                                        Utc::now(),
+                                    ));
+                                    break;
+                                }
+                                thread::sleep(std::time::Duration::from_millis(250));
+                            }
+                        }
+                        Err(e) => {
+                            let _ = sender_clone.send(AppMsg::ConsoleLog(
+                                instance_path.clone(),
+                                format!("Bedrock launch failed: {}\n", e),
+                            ));
+                            let _ = sender_clone.send(AppMsg::ShowToast(format!(
+                                "Bedrock launch failed: {}",
+                                e
+                            )));
+                            let _ = sender_clone.send(AppMsg::ProcessFinished(
+                                instance_path.clone(),
+                                0,
+                                start_time_chrono,
+                                Utc::now(),
+                            ));
+                        }
+                    }
+                    return;
+                }
 
                 // 1. Auto-refresh active Microsoft account token in background if expired or expiring soon (< 1 hour)
                 let mut active_account = initial_account;

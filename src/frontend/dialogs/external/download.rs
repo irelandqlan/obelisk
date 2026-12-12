@@ -51,6 +51,8 @@ impl FactoryComponent for DownloadJobRow {
             set_title: &self.job.title,
             #[watch]
             set_subtitle: &self.get_subtitle(),
+            set_title_lines: 2,
+            set_subtitle_lines: 2,
             set_activatable: true,
             connect_activated[sender, id = self.job.id.clone()] => move |_| {
                 sender.output(DownloadJobRowOutput::ShowDetails(id.clone())).ok();
@@ -154,6 +156,8 @@ impl FactoryComponent for DownloadedItemRow {
             set_title: &self.item.name,
             #[watch]
             set_subtitle: &self.get_subtitle(),
+            set_title_lines: 2,
+            set_subtitle_lines: 3,
             
             add_prefix = &gtk::Image {
                 #[watch]
@@ -217,6 +221,7 @@ impl DownloadedItemRow {
             DownloadedItemType::World => "World",
             DownloadedItemType::MinecraftComponent => "Component",
             DownloadedItemType::Java => "Java",
+            DownloadedItemType::Bedrock => "Bedrock",
         }
     }
 }

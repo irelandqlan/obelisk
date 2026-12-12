@@ -1,6 +1,8 @@
 use crate::backend::instance::groups::InstanceGroups;
 use crate::backend::instance::manager::{
-    delete_instance, rename_instance, scan_instances, scan_single_instance, Instance,
+    create_bedrock_instance, delete_instance, rename_instance, scan_all_instances,
+    scan_single_instance, BedrockChannel, CreateBedrockInstanceOptions, Instance,
+    InstanceEdition,
 };
 use crate::backend::runtime::versions::MinecraftVersion;
 use crate::frontend::app::msg::{AppMsg, InstanceStatus};
@@ -20,8 +22,15 @@ impl AppModel {
     pub(crate) fn handle_select_instance(&mut self, sender: &ComponentSender<AppModel>, index: usize) {
         self.selected_instance = Some(index);
         self.active_sidebar_page = SidebarPage::InstanceDetails;
+        if let Some(inst) = self.instances.get(index) {
+            self.active_library_edition = inst.edition;
+        }
+        let sidebar_lib_page = match self.active_library_edition {
+            InstanceEdition::Java => SidebarPage::Library,
+            InstanceEdition::Bedrock => SidebarPage::BedrockLibrary,
+        };
         self.sidebar
-            .emit(SidebarInput::SetSelected(SidebarPage::Library));
+            .emit(SidebarInput::SetSelected(sidebar_lib_page));
         if self.split_view.is_collapsed() {
             self.split_view.set_show_sidebar(false);
         }
@@ -53,7 +62,16 @@ impl AppModel {
         self.handle_refresh_selected_instance(sender);
     }
 
-    pub(crate) fn handle_add_instance(&mut self, group: Option<String>) {
+    pub(crate) fn handle_add_instance(
+        &mut self,
+        sender: &ComponentSender<AppModel>,
+        group: Option<String>,
+    ) {
+        if self.active_library_edition == InstanceEdition::Bedrock {
+            self.show_create_bedrock_instance_dialog(sender);
+            return;
+        }
+
         let available_groups = self
             .groups
             .sorted_group_names()
@@ -67,6 +85,222 @@ impl AppModel {
         self.add_instance_dialog
             .widget()
             .present(Some(&self.window));
+    }
+
+    fn show_create_bedrock_instance_dialog(&self, sender: &ComponentSender<AppModel>) {
+        let dialog = adw::Dialog::builder()
+            .title("New Bedrock Instance")
+            .content_width(440)
+            .can_close(true)
+            .build();
+
+        let toolbar = adw::ToolbarView::new();
+        let header = adw::HeaderBar::new();
+        toolbar.add_top_bar(&header);
+
+        let content = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(16)
+            .margin_top(16)
+            .margin_bottom(16)
+            .margin_start(16)
+            .margin_end(16)
+            .build();
+
+        let group = adw::PreferencesGroup::builder()
+            .title("Bedrock Edition (Windows GDK)")
+            .description("Runs the native Windows GDK build via GDK-Proton / WineGDK.")
+            .build();
+
+        let name_row = adw::EntryRow::builder()
+            .title("Instance Name")
+            .text("Bedrock Survival")
+            .build();
+        group.add(&name_row);
+
+        let channel_model = gtk::StringList::new(&["Stable", "Preview"]);
+        let channel_row = adw::ComboRow::builder()
+            .title("Release Channel")
+            .model(&channel_model)
+            .selected(0)
+            .build();
+        group.add(&channel_row);
+
+        let version_model = gtk::StringList::new(&["latest"]);
+        let version_row = adw::ComboRow::builder()
+            .title("Version")
+            .subtitle("Loading available GDK versions...")
+            .model(&version_model)
+            .selected(0)
+            .build();
+        group.add(&version_row);
+
+        // Helper to asynchronously populate GDK versions from GdkLinks for the chosen channel
+        let load_versions = {
+            let version_model = version_model.clone();
+            let version_row = version_row.clone();
+            move |channel: BedrockChannel| {
+                version_row.set_subtitle("Loading available GDK versions...");
+                let vm = version_model.clone();
+                let vr = version_row.clone();
+                let (tx, rx) = std::sync::mpsc::channel();
+                crate::backend::core::tasks::spawn_io(move || {
+                    let res = crate::backend::download::sources::bedrock::fetch_bedrock_gdk_versions(
+                        channel,
+                    );
+                    let _ = tx.send(res);
+                });
+                gtk::glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
+                    match rx.try_recv() {
+                        Ok(Ok(versions)) => {
+                            let count = vm.n_items();
+                            if count > 1 {
+                                vm.splice(1, count - 1, &[]);
+                            }
+                            let ver_strs: Vec<String> =
+                                versions.into_iter().map(|v| v.version).collect();
+                            let refs: Vec<&str> = ver_strs.iter().map(|s| s.as_str()).collect();
+                            if !refs.is_empty() {
+                                vm.splice(1, 0, &refs);
+                                vr.set_subtitle(&format!(
+                                    "{} GDK versions available",
+                                    refs.len()
+                                ));
+                            } else {
+                                vr.set_subtitle("Latest from Microsoft Store");
+                            }
+                            gtk::glib::ControlFlow::Break
+                        }
+                        Ok(Err(_)) => {
+                            vr.set_subtitle("Latest from Microsoft Store (offline catalog)");
+                            gtk::glib::ControlFlow::Break
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Empty) => {
+                            gtk::glib::ControlFlow::Continue
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                            gtk::glib::ControlFlow::Break
+                        }
+                    }
+                });
+            }
+        };
+
+        // Initial load for Stable channel + reload whenever Channel changes
+        load_versions(BedrockChannel::Stable);
+        {
+            let load_versions = load_versions.clone();
+            channel_row.connect_selected_notify(move |row| {
+                let ch = if row.selected() == 1 {
+                    BedrockChannel::Preview
+                } else {
+                    BedrockChannel::Stable
+                };
+                load_versions(ch);
+            });
+        }
+
+        let local_dir_row = adw::EntryRow::builder()
+            .title("Local GDK Folder (Optional)")
+            .build();
+        let browse_btn = gtk::Button::builder()
+            .icon_name("folder-open-symbolic")
+            .valign(gtk::Align::Center)
+            .css_classes(vec!["flat".to_string()])
+            .tooltip_text("Browse for extracted Windows GDK folder (contains Minecraft.Windows.exe)")
+            .build();
+        {
+            let local_dir_clone = local_dir_row.clone();
+            let win_clone = self.window.clone();
+            browse_btn.connect_clicked(move |_| {
+                let file_dialog = gtk::FileDialog::builder()
+                    .title("Select Extracted Bedrock GDK Folder")
+                    .build();
+                let entry = local_dir_clone.clone();
+                file_dialog.select_folder(Some(&win_clone), gtk::gio::Cancellable::NONE, move |res| {
+                    if let Ok(file) = res {
+                        if let Some(path) = file.path() {
+                            entry.set_text(&path.to_string_lossy());
+                        }
+                    }
+                });
+            });
+        }
+        local_dir_row.add_suffix(&browse_btn);
+        group.add(&local_dir_row);
+
+        let isolated_prefix_row = adw::SwitchRow::builder()
+            .title("Isolated Wine Prefix")
+            .subtitle("Use a dedicated Wine prefix instead of the shared Bedrock prefix")
+            .active(false)
+            .build();
+        group.add(&isolated_prefix_row);
+
+        content.append(&group);
+
+        let create_btn = gtk::Button::builder()
+            .label("Create Bedrock Instance")
+            .css_classes(vec!["suggested-action".to_string(), "pill".to_string()])
+            .halign(gtk::Align::End)
+            .build();
+        content.append(&create_btn);
+
+        let bedrock_dir = self.config.effective_bedrock_instances_dir();
+        let sender_clone = sender.input_sender().clone();
+        let dialog_clone = dialog.clone();
+        let win_clone = self.window.clone();
+        create_btn.connect_clicked(move |_| {
+            let name = name_row.text().trim().to_string();
+            if name.is_empty() {
+                crate::frontend::toast::show_toast(&win_clone, "Please enter an instance name.");
+                return;
+            }
+            let channel = if channel_row.selected() == 1 {
+                BedrockChannel::Preview
+            } else {
+                BedrockChannel::Stable
+            };
+            let version = version_model
+                .string(version_row.selected())
+                .map(|s| s.to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "latest".to_string());
+            let custom_game_dir = {
+                let p = local_dir_row.text().trim().to_string();
+                if p.is_empty() { None } else { Some(PathBuf::from(p)) }
+            };
+            let use_isolated_prefix = isolated_prefix_row.is_active();
+
+            let opts = CreateBedrockInstanceOptions {
+                name: name.clone(),
+                version,
+                channel,
+                runtime_override: None,
+                custom_game_dir,
+                use_isolated_prefix,
+            };
+
+            match create_bedrock_instance(&bedrock_dir, opts) {
+                Ok(_) => {
+                    dialog_clone.close();
+                    crate::frontend::toast::show_toast(
+                        &win_clone,
+                        format!("Created Bedrock instance '{}'", name),
+                    );
+                    let _ = sender_clone.send(AppMsg::RefreshInstances);
+                }
+                Err(e) => {
+                    crate::frontend::toast::show_toast(
+                        &win_clone,
+                        format!("Failed to create Bedrock instance: {}", e),
+                    );
+                }
+            }
+        });
+
+        toolbar.set_content(Some(&content));
+        dialog.set_child(Some(&toolbar));
+        dialog.present(Some(&self.window));
     }
 
     pub(crate) fn handle_header_add_instance(&mut self, sender: &ComponentSender<AppModel>) {
@@ -86,17 +320,22 @@ impl AppModel {
     pub(crate) fn handle_refresh_instances(&mut self, sender: &ComponentSender<AppModel>) {
         self.loading_instances = true;
         self.overview_grid.emit(OverviewInput::SetLoading(true));
-        self.active_sidebar_page = SidebarPage::Library;
-        self.sidebar
-            .emit(SidebarInput::SetSelected(SidebarPage::Library));
-        if let Some(path) = &self.config.instances_path {
-            let path_clone = path.clone();
-            let sender_clone = sender.input_sender().clone();
-            crate::backend::core::tasks::spawn_io(move || {
-                let insts = scan_instances(&path_clone);
-                let _ = sender_clone.send(AppMsg::InstancesUpdated(insts));
-            });
+        let target_page = match self.active_library_edition {
+            InstanceEdition::Java => SidebarPage::Library,
+            InstanceEdition::Bedrock => SidebarPage::BedrockLibrary,
+        };
+        if !self.active_sidebar_page.is_library() {
+            self.active_sidebar_page = target_page;
+            self.sidebar.emit(SidebarInput::SetSelected(target_page));
         }
+
+        let java_path = self.config.instances_path.clone();
+        let bedrock_path = self.config.effective_bedrock_instances_dir();
+        let sender_clone = sender.input_sender().clone();
+        crate::backend::core::tasks::spawn_io(move || {
+            let insts = scan_all_instances(java_path.as_deref(), &bedrock_path);
+            let _ = sender_clone.send(AppMsg::InstancesUpdated(insts));
+        });
     }
 
     pub(crate) fn handle_refresh_selected_instance(&self, sender: &ComponentSender<AppModel>) {

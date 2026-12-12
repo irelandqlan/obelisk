@@ -53,6 +53,7 @@ pub struct AppModel {
     pub(crate) sidebar: Controller<SidebarList>,
     pub(crate) overview_grid: Controller<OverviewGrid>,
     pub(crate) active_sidebar_page: SidebarPage,
+    pub(crate) active_library_edition: crate::backend::instance::manager::InstanceEdition,
 
     // Views
     pub(crate) instance_summary: Controller<InstanceSummary>,
@@ -232,6 +233,15 @@ impl AppModel {
         if let Some(idx) = self.selected_instance {
             if let Some(inst) = self.instances.get(idx) {
                 return inst.has_mismatch;
+            }
+        }
+        false
+    }
+
+    pub(crate) fn is_selected_bedrock(&self) -> bool {
+        if let Some(idx) = self.selected_instance {
+            if let Some(inst) = self.instances.get(idx) {
+                return inst.edition == crate::backend::instance::manager::InstanceEdition::Bedrock;
             }
         }
         false

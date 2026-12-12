@@ -1,3 +1,4 @@
+use crate::backend::instance::manager::InstanceEdition;
 use crate::backend::playtime::PlaytimeManager;
 use crate::frontend::app::AppMsg;
 use adw::prelude::*;
@@ -7,7 +8,10 @@ use relm4::prelude::*;
 
 #[derive(Debug)]
 pub enum PlaytimeInput {
-    UpdateData(PlaytimeManager, Vec<(String, String, u64, bool)>), // manager, (id, name, seconds, is_detected)
+    UpdateData(
+        PlaytimeManager,
+        Vec<(String, String, u64, bool, Option<InstanceEdition>)>,
+    ), // manager, (id, name, seconds, is_detected, edition)
     Refresh,
     ResetRefreshing,
 }
@@ -17,7 +21,15 @@ pub enum PlaytimeOutput {
     Refresh,
 }
 
-pub type InstancePlaytimeEntry = (String, String, u64, Option<DateTime<Utc>>, usize, bool);
+pub type InstancePlaytimeEntry = (
+    String,
+    String,
+    u64,
+    Option<DateTime<Utc>>,
+    usize,
+    bool,
+    Option<InstanceEdition>,
+);
 
 pub struct PlaytimeView {
     loading: bool,
@@ -128,7 +140,9 @@ impl PlaytimeView {
             self.list_box.remove(&child);
         }
 
-        for (_id, name, seconds, last_played, session_count, is_detected) in &self.instance_data {
+        for (_id, name, seconds, last_played, session_count, is_detected, edition) in
+            &self.instance_data
+        {
             let row = adw::ActionRow::new();
             if *is_detected {
                 row.set_title(name);
@@ -142,6 +156,21 @@ impl PlaytimeView {
                 subtitle.push_str(" • Playtime loaded from file");
             }
             row.set_subtitle(&subtitle);
+
+            if let Some(ed) = edition {
+                let badge = gtk::Label::builder()
+                    .label(ed.as_str())
+                    .valign(gtk::Align::Center)
+                    .css_classes(vec![
+                        "overview-badge".to_string(),
+                        match ed {
+                            InstanceEdition::Java => "overview-version-badge".to_string(),
+                            InstanceEdition::Bedrock => "overview-loader-fabric".to_string(),
+                        },
+                    ])
+                    .build();
+                row.add_suffix(&badge);
+            }
 
             let percentage = if self.total_seconds > 0 {
                 (*seconds as f64 / self.total_seconds as f64) * 100.0
@@ -361,12 +390,12 @@ impl SimpleComponent for PlaytimeView {
                 use std::collections::HashMap;
                 let name_map: HashMap<String, String> = data
                     .iter()
-                    .map(|(id, name, _, _)| (id.clone(), name.clone()))
+                    .map(|(id, name, _, _, _)| (id.clone(), name.clone()))
                     .collect();
 
                 self.instance_data = data
                     .into_iter()
-                    .map(|(id, name, seconds, is_detected)| {
+                    .map(|(id, name, seconds, is_detected, edition)| {
                         let stored_last_played = manager
                             .instances
                             .get(&id)
@@ -389,7 +418,15 @@ impl SimpleComponent for PlaytimeView {
                             instance_sessions.iter().map(|s| s.end_time).max()
                         });
 
-                        (id, name, seconds, last_played, session_count, is_detected)
+                        (
+                            id,
+                            name,
+                            seconds,
+                            last_played,
+                            session_count,
+                            is_detected,
+                            edition,
+                        )
                     })
                     .collect();
 
@@ -409,7 +446,7 @@ impl SimpleComponent for PlaytimeView {
                     })
                     .collect();
 
-                self.total_seconds = self.instance_data.iter().map(|(_, _, s, _, _, _)| s).sum();
+                self.total_seconds = self.instance_data.iter().map(|(_, _, s, _, _, _, _)| s).sum();
                 self.instance_data.sort_by_key(|b| std::cmp::Reverse(b.2));
 
                 self.rebuild_lists();

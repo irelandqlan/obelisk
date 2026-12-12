@@ -1,5 +1,5 @@
 use crate::backend::instance::groups::InstanceGroups;
-use crate::backend::instance::manager::Instance;
+use crate::backend::instance::manager::{Instance, InstanceEdition};
 use crate::config::SortBy;
 use crate::frontend::views::instance::helpers::{self, ContextMenuOutput};
 use crate::frontend::app::InstanceStatus;
@@ -50,8 +50,17 @@ fn build_badges_box(inst: &Instance) -> gtk::Box {
     if let Some(v) = &inst.minecraft_version {
         badges.append(&build_version_badge(v));
     }
-    if let Some(l) = &inst.mod_loader {
-        badges.append(&build_loader_badge(l));
+    match inst.edition {
+        InstanceEdition::Java => {
+            if let Some(l) = &inst.mod_loader {
+                badges.append(&build_loader_badge(l));
+            }
+        }
+        InstanceEdition::Bedrock => {
+            if let Some(channel) = inst.bedrock_channel {
+                badges.append(&build_loader_badge(channel.as_str()));
+            }
+        }
     }
     badges
 }
@@ -60,6 +69,8 @@ fn build_badges_box(inst: &Instance) -> gtk::Box {
 pub enum OverviewInput {
     /// Full rebuild (called whenever instances or groups change).
     Rebuild(Vec<Instance>, InstanceGroups, HashMap<PathBuf, InstanceStatus>),
+    /// Switch between Java and Bedrock libraries.
+    SetEdition(InstanceEdition),
     /// Navigate into a group.
     SwitchToGroup(String),
     /// Navigate back to root.
@@ -145,6 +156,7 @@ pub struct OverviewGrid {
     popovers: std::cell::RefCell<Vec<gtk::Popover>>,
     texture_cache: std::cell::RefCell<HashMap<PathBuf, gtk::gdk::Texture>>,
     statuses: HashMap<PathBuf, InstanceStatus>,
+    active_edition: InstanceEdition,
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -332,14 +344,26 @@ impl SimpleComponent for OverviewGrid {
 
                 #[name = "root_empty_page"]
                 add_named[Some("empty")] = &adw::StatusPage {
-                    set_title: "No Instances Found",
-                    set_description: Some("Create a new instance to get started!"),
+                    #[watch]
+                    set_title: match model.active_edition {
+                        InstanceEdition::Java => "No Java Instances Found",
+                        InstanceEdition::Bedrock => "No Bedrock Instances Found",
+                    },
+                    #[watch]
+                    set_description: Some(match model.active_edition {
+                        InstanceEdition::Java => "Create a new Java instance to get started!",
+                        InstanceEdition::Bedrock => "Create a Bedrock (Windows GDK) instance or import an existing GDK folder to get started.",
+                    }),
                     set_icon_name: Some("application-x-executable-symbolic"),
                     set_vexpand: true,
 
                     #[wrap(Some)]
                     set_child = &gtk::Button {
-                        set_label: "Create Instance",
+                        #[watch]
+                        set_label: match model.active_edition {
+                            InstanceEdition::Java => "Create Instance",
+                            InstanceEdition::Bedrock => "Create Bedrock Instance",
+                        },
                         set_halign: gtk::Align::Center,
                         set_css_classes: &["suggested-action", "pill"],
                         connect_clicked[sender] => move |_| {
@@ -352,7 +376,7 @@ impl SimpleComponent for OverviewGrid {
                 #[watch]
                 set_visible_child_name: if model.loading {
                     "loading"
-                } else if model.instances.is_empty() {
+                } else if !model.has_instances_for_active_edition() {
                     "empty"
                 } else {
                     "content"
@@ -398,6 +422,7 @@ impl SimpleComponent for OverviewGrid {
             popovers: std::cell::RefCell::new(Vec::new()),
             texture_cache: std::cell::RefCell::new(HashMap::new()),
             statuses: HashMap::new(),
+            active_edition: InstanceEdition::Java,
         };
 
         let widgets = view_output!();
@@ -512,6 +537,13 @@ impl SimpleComponent for OverviewGrid {
                  }
                  self.rebuild_grid(&sender);
              }
+            OverviewInput::SetEdition(edition) => {
+                if self.active_edition != edition {
+                    self.active_edition = edition;
+                    self.current_view = GridView::Root;
+                    self.rebuild_grid(&sender);
+                }
+            }
             OverviewInput::SwitchToGroup(name) => {
                 self.current_view = GridView::Group(name);
                 self.rebuild_grid(&sender);
@@ -523,7 +555,11 @@ impl SimpleComponent for OverviewGrid {
             OverviewInput::ChildActivated(child) => {
                 let idx = child.index();
                 if let GridView::Root = self.current_view {
-                    let group_count = self.groups.groups.len();
+                    let group_count = if self.active_edition == InstanceEdition::Java {
+                        self.groups.groups.len()
+                    } else {
+                        0
+                    };
                     if (idx as usize) < group_count {
                         let gname = self.groups.sorted_group_names()[idx as usize].to_string();
                         sender.input(OverviewInput::SwitchToGroup(gname));
@@ -533,9 +569,16 @@ impl SimpleComponent for OverviewGrid {
                             .iter()
                             .enumerate()
                             .filter(|(_, inst)| {
-                                let folder =
-                                    inst.path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-                                self.groups.get_instance_group(folder).is_none()
+                                if inst.edition != self.active_edition {
+                                    return false;
+                                }
+                                if self.active_edition == InstanceEdition::Java {
+                                    let folder =
+                                        inst.path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                                    self.groups.get_instance_group(folder).is_none()
+                                } else {
+                                    true
+                                }
                             })
                             .collect();
                         self.sort_instances(&mut ungrouped);
@@ -594,6 +637,15 @@ impl SimpleComponent for OverviewGrid {
 // ─── Grid builder ─────────────────────────────────────────────────────────────
 
 impl OverviewGrid {
+    fn has_instances_for_active_edition(&self) -> bool {
+        if self.active_edition == InstanceEdition::Java && !self.groups.groups.is_empty() {
+            return true;
+        }
+        self.instances
+            .iter()
+            .any(|inst| inst.edition == self.active_edition)
+    }
+
     fn is_current_group_empty(&self) -> bool {
         if let GridView::Group(ref gname) = self.current_view {
             if let Some(info) = self.groups.groups.get(gname) {
@@ -666,11 +718,13 @@ impl OverviewGrid {
     }
 
     fn build_root_view(&self, flow_box: &gtk::FlowBox, _sender: &ComponentSender<Self>) {
-        for gname in self.groups.sorted_group_names() {
-            let info = &self.groups.groups[gname];
-            let count = info.instances.len();
-            let card = self.build_folder_card(gname, count, _sender);
-            flow_box.append(&card);
+        if self.active_edition == InstanceEdition::Java {
+            for gname in self.groups.sorted_group_names() {
+                let info = &self.groups.groups[gname];
+                let count = info.instances.len();
+                let card = self.build_folder_card(gname, count, _sender);
+                flow_box.append(&card);
+            }
         }
 
         let mut ungrouped_instances: Vec<(usize, &Instance)> = self
@@ -678,8 +732,15 @@ impl OverviewGrid {
             .iter()
             .enumerate()
             .filter(|(_, inst)| {
-                let folder = inst.path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-                self.groups.get_instance_group(folder).is_none()
+                if inst.edition != self.active_edition {
+                    return false;
+                }
+                if self.active_edition == InstanceEdition::Java {
+                    let folder = inst.path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                    self.groups.get_instance_group(folder).is_none()
+                } else {
+                    true
+                }
             })
             .collect();
 
