@@ -27,16 +27,16 @@
 <br>
 
 > [!CAUTION]
-> Made while assisted by AI for repetitive tasks, I know this is often a dealbreaker
+> Used Google Antigravity throughout the development process. I tried my best to make this one "better" from my own personal perspective, but obviously if it's a dealbreaker, don't install it. 
 
 > [!WARNING]
-> Still in active development. Bugs and potential data loss can happen, so back up your instances and worlds.
+> From personal experience, it's stable enough to use regularly, but as always, it's in development. So there's a risk of data loss, etc. Be careful!
 
 ---
 
 ## About
 
-Obelisk is a Minecraft launcher designed specifically for the GNOME desktop environment.
+**Obelisk** is a Minecraft launcher designed specifically and mainly for the GNOME desktop environment.
 
 It uses the same instance layout (`mmc-pack.json`) as Prism Launcher and MultiMC. If you already have instances from those launchers, you can generally reuse them directly.
 
@@ -48,15 +48,15 @@ It uses the same instance layout (`mmc-pack.json`) as Prism Launcher and MultiMC
 - **Accounts**: Requires a Microsoft account owning Minecraft; supports optional offline profiles once a Microsoft account is linked.
 - **Java Manager**: Download and manage isolated runtimes (Java 8, 17, 21, and 25) or point instances to system runtimes.
 - **Playtime Tracking**: Tracks session history and total hours per instance. Persists even if you remove an instance.
-- **Drag and Drop**: Drop `.jar` and `.zip` files straight into the editor to install them.
-- **Instance Sharing**: Export and import instances via compressed archives or share codes.
-- **Adaptive UI**: Collapses into a bottom drawer layout on smaller viewports and handheld devices.
+- **Drag and Drop**: Pretty self-explanatory, but you can drag jar/zips into the different editors across the app (as expected)
+- **Instance Sharing**: Export and import instances via compressed archives or share codes (!).
+- **Adaptive UI**: It should work on pretty much any form factor of screen hopefully, resizing the window will adjust the UI to fit.
 
 ## Known Limitations and TODOs
 
-- **No CurseForge**: Modrinth is currently the only supported mod repository. CurseForge support is not implemented yet.
+- **No CurseForge**: You just get Modrinth for downloading/updating mods etc. CurseForge maybe in the future?
 - **Client ID Requirement**: Microsoft login currently requires providing your own Azure Client ID during initial setup.
-- **Flatpak File Permissions**: If your instances live on a secondary drive, you may need to grant Flatpak extra filesystem permissions via Flatseal.
+- **Flatpak File Permissions**: If your instances are on some other drive, you might need to give extra permissions (via Flatseal or whatever method you prefer)
 
 ## Architecture
 
