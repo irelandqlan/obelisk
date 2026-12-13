@@ -215,7 +215,7 @@ impl AppModel {
             }
         } else {
             self.import_loading = false;
-            crate::frontend::toast::show_toast(&self.window, "Invalid sharing code");
+            crate::frontend::toast::show_important_toast(&self.window, "Invalid sharing code");
             self.import_dialog.emit(ImportInput::Close);
         }
     }

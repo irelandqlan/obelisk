@@ -86,7 +86,7 @@ impl AppModel {
                         }
                     });
                 } else {
-                    crate::frontend::toast::show_toast(
+                    crate::frontend::toast::show_important_toast(
                         &self.window,
                         "No instances directory configured",
                     );

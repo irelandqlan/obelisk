@@ -552,7 +552,7 @@ impl SimpleComponent for InstallJavaDialog {
                         self.status = e.to_string();
                         self.cancel_flag = None;
                         if let Some(win) = relm4::main_application().active_window() {
-                            crate::frontend::toast::show_toast(&win, format!("Java download failed: {}", e));
+                            crate::frontend::toast::show_important_toast(&win, format!("Java download failed: {}", e));
                         }
                     }
                 }

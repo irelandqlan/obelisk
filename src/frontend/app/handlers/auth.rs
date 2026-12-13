@@ -188,7 +188,7 @@ impl AppModel {
 
     pub(crate) fn handle_add_offline_account(&mut self, username: String) {
         if !self.config.has_microsoft_account() {
-            crate::frontend::toast::show_toast(
+            crate::frontend::toast::show_important_toast(
                 &self.window,
                 "Please sign in with a Microsoft account before adding an offline profile.",
             );
@@ -228,7 +228,7 @@ impl AppModel {
 
     pub(crate) fn handle_show_add_offline_dialog(&self, sender: &ComponentSender<AppModel>) {
         if !self.config.has_microsoft_account() {
-            crate::frontend::toast::show_toast(
+            crate::frontend::toast::show_important_toast(
                 &self.window,
                 "Please sign in with a Microsoft account before adding an offline profile.",
             );

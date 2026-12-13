@@ -516,7 +516,7 @@ impl AppModel {
                 crate::frontend::toast::show_toast(&self.window, "Mod update check complete.");
             }
             Err(e) => {
-                crate::frontend::toast::show_toast(
+                crate::frontend::toast::show_important_toast(
                     &self.window,
                     format!("Failed to check for updates: {}", e),
                 );
