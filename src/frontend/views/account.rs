@@ -236,22 +236,61 @@ impl Component for AccountView {
     type CommandOutput = ();
 
     view! {
-    adw::Bin {
-        set_vexpand: true,
-
-        #[wrap(Some)]
-        set_child = &gtk::ScrolledWindow {
+        adw::Bin {
             set_vexpand: true,
-            set_hscrollbar_policy: gtk::PolicyType::Never,
 
-                adw::Clamp {
-                    set_maximum_size: 1024,
-                    set_tightening_threshold: 400,
+            #[wrap(Some)]
+            set_child = &gtk::Stack {
+                set_vexpand: true,
 
-                    gtk::Box {
-                        set_orientation: gtk::Orientation::Vertical,
-                        set_margin_all: 16,
-                        set_spacing: 16,
+                add_named[Some("loading")] = &gtk::Box {
+                    set_orientation: gtk::Orientation::Vertical,
+                    set_halign: gtk::Align::Center,
+                    set_valign: gtk::Align::Center,
+                    set_vexpand: true,
+                    set_spacing: 16,
+
+                    adw::Spinner {
+                        set_width_request: 48,
+                        set_height_request: 48,
+                    },
+
+                    gtk::Label {
+                        #[watch]
+                        set_label: &model.refresh_message,
+                        set_css_classes: &["dim-label"],
+                    }
+                },
+
+                add_named[Some("empty")] = &adw::StatusPage {
+                    set_title: "No Accounts Added",
+                    set_description: Some("Sign in with a Microsoft account to start playing. Offline profiles can be added once a Microsoft account is linked."),
+                    set_icon_name: Some("avatar-default-symbolic"),
+                    set_vexpand: true,
+
+                    #[wrap(Some)]
+                    set_child = &gtk::Button {
+                        set_label: "Add Microsoft Account",
+                        set_halign: gtk::Align::Center,
+                        set_css_classes: &["suggested-action", "pill"],
+                        connect_clicked[sender] => move |_| {
+                            let _ = sender.output(AppMsg::LoginStart);
+                        }
+                    }
+                },
+
+                add_named[Some("list")] = &gtk::ScrolledWindow {
+                    set_vexpand: true,
+                    set_hscrollbar_policy: gtk::PolicyType::Never,
+
+                    adw::Clamp {
+                        set_maximum_size: 1024,
+                        set_tightening_threshold: 400,
+
+                        gtk::Box {
+                            set_orientation: gtk::Orientation::Vertical,
+                            set_margin_all: 16,
+                            set_spacing: 16,
 
                             // ── Active account card ──
                             gtk::Box {
@@ -300,96 +339,118 @@ impl Component for AccountView {
                                 },
                             },
 
-                            // ── Content area: Spinner or List ──
-                            gtk::Stack {
-                                add_named[Some("loading")] = &gtk::Box {
-                                    set_orientation: gtk::Orientation::Vertical,
-                                    set_halign: gtk::Align::Center,
-                                    set_valign: gtk::Align::Center,
-                                    set_spacing: 16,
-                                    set_margin_top: 32,
-                                    set_margin_bottom: 32,
+                            // ── All Accounts section ──
+                            gtk::Box {
+                                set_orientation: gtk::Orientation::Vertical,
+                                set_spacing: 12,
 
-                                    adw::Spinner {
-                                        set_width_request: 48,
-                                        set_height_request: 48,
-                                    },
+                                gtk::Box {
+                                    set_orientation: gtk::Orientation::Horizontal,
+                                    set_spacing: 8,
+                                    set_margin_start: 4,
+                                    set_margin_top: 8,
 
-                                    gtk::Label {
-                                        #[watch]
-                                        set_label: &model.refresh_message,
-                                        set_css_classes: &["dim-label"],
-                                    }
-                                },
-                                add_named[Some("list")] = &gtk::Box {
-                                    set_orientation: gtk::Orientation::Vertical,
-                                    set_spacing: 12,
                                     gtk::Label {
                                         set_label: "All Accounts",
                                         set_css_classes: &["heading"],
+                                        set_hexpand: true,
                                         set_halign: gtk::Align::Start,
-                                        set_margin_start: 4,
-                                        set_margin_top: 8,
+                                        set_valign: gtk::Align::Center,
                                     },
 
-                                    #[local_ref]
-                                    account_list -> gtk::ListBox {
-                                        set_css_classes: &["boxed-list"],
-                                        set_selection_mode: gtk::SelectionMode::None,
-                                    }
-                                },
+                                    gtk::MenuButton {
+                                        set_css_classes: &["flat"],
+                                        set_valign: gtk::Align::Center,
+                                        set_tooltip_text: Some("Add Account"),
 
-                                add_named[Some("empty")] = &adw::StatusPage {
-                                    set_title: "No Accounts Added",
-                                    set_description: Some("Sign in with a Microsoft account to start playing. Offline profiles can be added once a Microsoft account is linked."),
-                                    set_icon_name: Some("avatar-default-symbolic"),
-                                    set_vexpand: true,
-
-                                    #[wrap(Some)]
-                                    set_child = &gtk::Box {
-                                        set_orientation: gtk::Orientation::Vertical,
-                                        set_halign: gtk::Align::Center,
-                                        set_spacing: 12,
-
-                                        gtk::Button {
-                                            set_label: "Add Microsoft Account",
-                                            set_css_classes: &["suggested-action", "pill"],
-                                            connect_clicked[sender] => move |_| {
-                                                let _ = sender.output(AppMsg::LoginStart);
-                                            }
+                                        #[wrap(Some)]
+                                        set_child = &adw::ButtonContent {
+                                            set_icon_name: "list-add-symbolic",
+                                            set_label: "Add Account",
                                         },
 
-                                        gtk::Button {
-                                            set_label: "Add Offline Account",
-                                            set_css_classes: &["pill"],
-                                            #[watch]
-                                            set_sensitive: model.config.has_microsoft_account(),
-                                            #[watch]
-                                            set_tooltip_text: Some(if model.config.has_microsoft_account() {
-                                                "Create a local offline profile"
-                                            } else {
-                                                "Sign in with a Microsoft account first to enable offline profiles"
-                                            }),
-                                            connect_clicked[sender] => move |_| {
-                                                let _ = sender.output(AppMsg::ShowAddOfflineDialog);
+                                        #[wrap(Some)]
+                                        #[name = "add_account_popover"]
+                                        set_popover = &gtk::Popover {
+                                            set_autohide: true,
+                                            set_has_arrow: true,
+
+                                            gtk::Box {
+                                                set_orientation: gtk::Orientation::Vertical,
+                                                set_css_classes: &["menu-box"],
+                                                set_width_request: 180,
+                                                set_spacing: 4,
+
+                                                gtk::Button {
+                                                    set_has_frame: false,
+                                                    set_css_classes: &["flat", "menu-btn"],
+                                                    #[wrap(Some)]
+                                                    set_child = &gtk::Box {
+                                                        set_orientation: gtk::Orientation::Horizontal,
+                                                        set_spacing: 12,
+                                                        gtk::Label {
+                                                            set_label: "Microsoft Account",
+                                                            set_hexpand: true,
+                                                            set_halign: gtk::Align::Start,
+                                                        },
+                                                    },
+                                                    connect_clicked[sender, add_account_popover] => move |_| {
+                                                        add_account_popover.popdown();
+                                                        let _ = sender.output(AppMsg::LoginStart);
+                                                    }
+                                                },
+
+                                                gtk::Button {
+                                                    set_has_frame: false,
+                                                    set_css_classes: &["flat", "menu-btn"],
+                                                    #[watch]
+                                                    set_sensitive: model.config.has_microsoft_account(),
+                                                    #[watch]
+                                                    set_tooltip_text: Some(if model.config.has_microsoft_account() {
+                                                        "Create a local offline profile"
+                                                    } else {
+                                                        "Sign in with a Microsoft account first to enable offline profiles"
+                                                    }),
+                                                    #[wrap(Some)]
+                                                    set_child = &gtk::Box {
+                                                        set_orientation: gtk::Orientation::Horizontal,
+                                                        set_spacing: 12,
+                                                        gtk::Label {
+                                                            set_label: "Offline Profile",
+                                                            set_hexpand: true,
+                                                            set_halign: gtk::Align::Start,
+                                                        },
+                                                    },
+                                                    connect_clicked[sender, add_account_popover] => move |_| {
+                                                        add_account_popover.popdown();
+                                                        let _ = sender.output(AppMsg::ShowAddOfflineDialog);
+                                                    }
+                                                },
                                             }
-                                        },
-                                    }
+                                        }
+                                    },
                                 },
 
-                                #[watch]
-                                set_visible_child_name: if model.refreshing {
-                                    "loading"
-                                } else if model.config.accounts.is_empty() {
-                                    "empty"
-                                } else {
-                                    "list"
-                                },
-                            }
+                                #[local_ref]
+                                account_list -> gtk::ListBox {
+                                    set_css_classes: &["boxed-list"],
+                                    set_selection_mode: gtk::SelectionMode::None,
+                                }
+                            },
                         }
                     }
-                }
+                },
+
+                #[watch]
+                set_visible_child_name: if model.refreshing {
+                    "loading"
+                } else if model.config.accounts.is_empty() {
+                    "empty"
+                } else {
+                    "list"
+                },
             }
+        }
     }
 
     fn init(

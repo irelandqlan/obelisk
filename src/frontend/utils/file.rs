@@ -22,6 +22,11 @@ pub fn open_url(url: &str) {
     if url.is_empty() {
         return;
     }
+    if !gtk::is_initialized_main_thread() {
+        let url_owned = url.to_string();
+        gtk::glib::idle_add_once(move || open_url(&url_owned));
+        return;
+    }
     let launcher = gtk::UriLauncher::new(url);
     launcher.launch(None::<&gtk::Window>, None::<&gtk::gio::Cancellable>, {
         let url_clone = url.to_string();

@@ -36,8 +36,6 @@ impl AppModel {
                             dc.verification_uri.clone(),
                         ));
 
-                        crate::frontend::utils::file::open_url(&dc.verification_uri);
-
                         match auth::poll_for_ms_token(
                             &client_id,
                             &dc.device_code,
@@ -83,6 +81,8 @@ impl AppModel {
     }
 
     pub(crate) fn handle_login_device_code(&self, code: String, uri: String) {
+        crate::frontend::utils::file::open_url(&uri);
+
         let entry = gtk::Entry::builder()
             .text(&code)
             .editable(false)
@@ -157,6 +157,11 @@ impl AppModel {
     }
 
     pub(crate) fn handle_logout(&mut self) {
+        if !self.config.is_demo && !Config::is_sandbox() {
+            if let Err(e) = crate::backend::auth::keyring::delete_all_tokens() {
+                eprintln!("[Obelisk] Failed to clear keyring tokens on logout: {}", e);
+            }
+        }
         self.config.accounts.clear();
         self.config.active_account_uuid = None;
         let _ = self.config.save();

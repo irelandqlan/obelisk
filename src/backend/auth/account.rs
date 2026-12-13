@@ -60,9 +60,18 @@ pub fn add_account(config: &mut Config, account: Account) {
 }
 
 pub fn remove_account(config: &mut Config, uuid: &str) {
+    let was_microsoft = config
+        .accounts
+        .iter()
+        .any(|a| a.uuid == uuid && a.account_type == AccountType::Microsoft);
     config.accounts.retain(|a| a.uuid != uuid);
     if config.active_account_uuid.as_deref() == Some(uuid) {
         config.active_account_uuid = config.accounts.first().map(|a| a.uuid.clone());
+    }
+    if was_microsoft && !config.is_demo && !Config::is_sandbox() {
+        if let Err(e) = crate::backend::auth::keyring::delete_tokens(uuid) {
+            eprintln!("[Obelisk] Failed to delete keyring tokens for {}: {}", uuid, e);
+        }
     }
 }
 

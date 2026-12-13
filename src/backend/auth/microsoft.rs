@@ -150,7 +150,9 @@ pub enum AccountType {
 pub struct Account {
     pub username: String,
     pub uuid: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub access_token: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub refresh_token: String,
     pub token_expiry: u64,
     #[serde(default)]

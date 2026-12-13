@@ -31,13 +31,35 @@ impl AppModel {
             .application_icon("io.github.irelandqlan.Obelisk")
             .version(env!("CARGO_PKG_VERSION"))
             .developer_name("irelandqlan")
+            .developers(["irelandqlan"])
             .license_type(gtk::License::Gpl30)
             .website("https://github.com/irelandqlan/obelisk")
             .issue_url("https://github.com/irelandqlan/obelisk/issues")
             .comments(
-                "A modern Minecraft instance manager built with Rust and GTK4/Libadwaita. Designed around the same format as MultiMC/PolyMC/Prism Launcher, for compatibility.\n\nNOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.",
+                "A GTK4 and Libadwaita Minecraft launcher for the Linux desktop, compatible with MultiMC, PolyMC, and Prism Launcher instance formats.\n\nNOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.",
             )
             .build();
+
+        about.add_link(
+            "Privacy Policy",
+            "https://github.com/irelandqlan/obelisk/blob/master/PRIVACY.md",
+        );
+        about.add_link(
+            "Roadmap",
+            "https://github.com/irelandqlan/obelisk/blob/master/docs/ROADMAP.md",
+        );
+        about.add_legal_section(
+            "Privacy Policy",
+            None,
+            gtk::License::Custom,
+            Some(
+                "Obelisk is local-first with no telemetry, analytics, or crash reporting.\n\n\
+                 Microsoft OAuth access and refresh tokens are stored in your system keyring (GNOME Keyring, KWallet, or the Flatpak Secret Portal). Account metadata (username, UUID, expiry, and any custom Azure Client ID) is stored locally in config.json with 0600 permissions. Instances, mods, worlds, and playtime history stay on your device.\n\n\
+                 Network requests go directly from your machine to Microsoft/Xbox Live, Mojang/Minecraft services, Modrinth, mod loader metadata servers, and Adoptium.\n\n\
+                 Removing an account deletes its metadata from config.json and removes its tokens from your system keyring.",
+            ),
+        );
+
         about.present(Some(&self.window));
     }
 

@@ -247,7 +247,11 @@ impl Config {
     pub fn load() -> Self {
         let path = Self::config_path();
         if path.exists() {
-            if let Ok(content) = fs::read_to_string(path) {
+            // Tighten legacy config.json permissions to owner-only (0600).
+            if let Err(e) = crate::backend::core::fs_utils::ensure_private_permissions(&path) {
+                eprintln!("[Obelisk] Failed to set 0600 permissions on {}: {}", path.display(), e);
+            }
+            if let Ok(content) = fs::read_to_string(&path) {
                 if let Ok(mut config) = serde_json::from_str::<Config>(&content) {
                     // Auto-heal if minecraft_data_path points to an invalid/inaccessible path
                     if !config.minecraft_data_path.exists() {
@@ -256,6 +260,7 @@ impl Config {
                             config.minecraft_data_path = valid_data;
                         }
                     }
+                    config.load_or_migrate_tokens_from_keyring();
                     return config;
                 }
             }
@@ -263,13 +268,110 @@ impl Config {
         Config::default()
     }
 
+    /// Loads Microsoft OAuth tokens from the system keyring, or migrates any legacy
+    /// plaintext tokens found in `config.json` into the keyring and rewrites `config.json`.
+    fn load_or_migrate_tokens_from_keyring(&mut self) {
+        use crate::backend::auth::keyring::{self, AccountTokens};
+        use crate::backend::auth::microsoft::AccountType;
+
+        if self.is_demo || Self::is_sandbox() {
+            return;
+        }
+
+        let mut migrated_any = false;
+
+        for account in &mut self.accounts {
+            if account.account_type != AccountType::Microsoft {
+                continue;
+            }
+
+            let has_plaintext =
+                !account.access_token.is_empty() || !account.refresh_token.is_empty();
+
+            if has_plaintext {
+                let tokens = AccountTokens {
+                    access_token: account.access_token.clone(),
+                    refresh_token: account.refresh_token.clone(),
+                };
+                match keyring::store_tokens(&account.uuid, &account.username, &tokens) {
+                    Ok(()) => {
+                        migrated_any = true;
+                    }
+                    Err(e) => {
+                        eprintln!(
+                            "[Obelisk] System keyring unavailable while migrating account {}: {}",
+                            account.username, e
+                        );
+                    }
+                }
+            } else {
+                match keyring::load_tokens(&account.uuid) {
+                    Ok(Some(tokens)) => {
+                        account.access_token = tokens.access_token;
+                        account.refresh_token = tokens.refresh_token;
+                    }
+                    Ok(None) => {}
+                    Err(e) => {
+                        eprintln!(
+                            "[Obelisk] Failed to load tokens from system keyring for {}: {}",
+                            account.username, e
+                        );
+                    }
+                }
+            }
+        }
+
+        if migrated_any {
+            if let Err(e) = self.save() {
+                eprintln!(
+                    "[Obelisk] Failed to rewrite config.json after keyring migration: {}",
+                    e
+                );
+            }
+        }
+    }
+
     pub fn save(&self) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::backend::auth::keyring::{self, AccountTokens};
+        use crate::backend::auth::microsoft::AccountType;
+
         if self.is_demo {
             return Ok(());
         }
+
+        let mut disk_config = self.clone();
+
+        if !Self::is_sandbox() {
+            for account in &mut disk_config.accounts {
+                if account.account_type != AccountType::Microsoft {
+                    continue;
+                }
+                if account.access_token.is_empty() && account.refresh_token.is_empty() {
+                    continue;
+                }
+                let tokens = AccountTokens {
+                    access_token: account.access_token.clone(),
+                    refresh_token: account.refresh_token.clone(),
+                };
+                match keyring::store_tokens(&account.uuid, &account.username, &tokens) {
+                    Ok(()) => {
+                        // Tokens are safely stored in the system keyring; omit from config.json.
+                        account.access_token.clear();
+                        account.refresh_token.clear();
+                    }
+                    Err(e) => {
+                        eprintln!(
+                            "[Obelisk] System keyring unavailable for {} ({}); falling back to 0600 config.json",
+                            account.username, e
+                        );
+                    }
+                }
+            }
+        }
+
         let path = Self::config_path();
-        let content = serde_json::to_string_pretty(self)?;
-        crate::backend::core::fs_utils::atomic_write(&path, content)?;
+        let content = serde_json::to_string_pretty(&disk_config)?;
+        crate::backend::core::fs_utils::atomic_write_private(&path, content)?;
         Ok(())
     }
 }
@@ -328,5 +430,62 @@ mod tests {
         assert!(!is_portal_path(Path::new("/mnt/Games02/Minecraft/instances")));
         assert!(!is_portal_path(Path::new("/run/media/user/SSD/instances")));
         assert!(!is_portal_path(Path::new("/home/user/.var/app/io.github.irelandqlan.Obelisk/data/obelisk/instances")));
+    }
+
+    #[test]
+    fn test_account_deserialize_without_tokens() {
+        let json = r#"{
+            "minecraft_data_path": "/tmp/mc",
+            "accounts": [{
+                "username": "Steve",
+                "uuid": "uuid-1",
+                "token_expiry": 1700000000,
+                "account_type": "Microsoft"
+            }]
+        }"#;
+        let config: Config =
+            serde_json::from_str(json).expect("Failed to deserialize config without tokens");
+        assert_eq!(config.accounts.len(), 1);
+        assert_eq!(config.accounts[0].username, "Steve");
+        assert!(config.accounts[0].access_token.is_empty());
+        assert!(config.accounts[0].refresh_token.is_empty());
+    }
+
+    #[test]
+    fn test_account_deserialize_legacy_plaintext_tokens() {
+        let json = r#"{
+            "minecraft_data_path": "/tmp/mc",
+            "accounts": [{
+                "username": "Steve",
+                "uuid": "uuid-1",
+                "access_token": "legacy-access",
+                "refresh_token": "legacy-refresh",
+                "token_expiry": 1700000000,
+                "account_type": "Microsoft"
+            }]
+        }"#;
+        let config: Config =
+            serde_json::from_str(json).expect("Failed to deserialize legacy config");
+        assert_eq!(config.accounts[0].access_token, "legacy-access");
+        assert_eq!(config.accounts[0].refresh_token, "legacy-refresh");
+    }
+
+    #[test]
+    fn test_account_serialize_omits_empty_tokens() {
+        use crate::backend::auth::microsoft::AccountType;
+
+        let mut config = Config::default();
+        config.accounts.push(Account {
+            username: "Steve".to_string(),
+            uuid: "uuid-1".to_string(),
+            access_token: String::new(),
+            refresh_token: String::new(),
+            token_expiry: 1700000000,
+            account_type: AccountType::Microsoft,
+        });
+
+        let json = serde_json::to_string_pretty(&config).expect("Serialize failed");
+        assert!(!json.contains("access_token"));
+        assert!(!json.contains("refresh_token"));
     }
 }
