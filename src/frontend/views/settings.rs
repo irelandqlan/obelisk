@@ -431,8 +431,11 @@ impl SimpleComponent for SettingsDialog {
     fn update(&mut self, msg: Self::Input, sender: ComponentSender<Self>) {
         match msg {
             SettingsInput::UpdateConfig(config) => {
+                let data_path_changed = self.config.minecraft_data_path != config.minecraft_data_path;
                 self.config = config;
-                sender.input(SettingsInput::RefreshJava);
+                if data_path_changed || self.java_versions.is_empty() {
+                    sender.input(SettingsInput::RefreshJava);
+                }
             }
             SettingsInput::SetPage(page) => {
                 self.active_page = page;
@@ -453,21 +456,42 @@ impl SimpleComponent for SettingsDialog {
             }
 
             SettingsInput::SetMaxMemory(val) => {
+                if val == self.config.max_memory {
+                    return;
+                }
                 self.config.max_memory = val;
+                if self.config.min_memory > val {
+                    self.config.min_memory = val;
+                }
                 let _ = self.config.save();
                 sender
                     .output(SettingsOutput::ConfigUpdated(self.config.clone()))
                     .unwrap();
             }
             SettingsInput::SetMinMemory(val) => {
+                if val == self.config.min_memory {
+                    return;
+                }
                 self.config.min_memory = val;
+                if self.config.max_memory < val {
+                    self.config.max_memory = val;
+                }
                 let _ = self.config.save();
                 sender
                     .output(SettingsOutput::ConfigUpdated(self.config.clone()))
                     .unwrap();
             }
             SettingsInput::SetClientId(id) => {
-                self.config.microsoft_client_id = Some(id);
+                let trimmed = id.trim();
+                let next = if trimmed.is_empty() {
+                    None
+                } else {
+                    Some(trimmed.to_string())
+                };
+                if next == self.config.microsoft_client_id {
+                    return;
+                }
+                self.config.microsoft_client_id = next;
                 let _ = self.config.save();
                 sender
                     .output(SettingsOutput::ConfigUpdated(self.config.clone()))

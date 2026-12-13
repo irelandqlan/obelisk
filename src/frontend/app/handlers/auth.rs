@@ -290,6 +290,7 @@ impl AppModel {
         sender: &ComponentSender<AppModel>,
         mut new_config: Config,
     ) {
+        let instances_path_changed = self.config.instances_path != new_config.instances_path;
         new_config.redact_console_logs = self.config.redact_console_logs;
         self.config = new_config.clone();
         self.setup_dialog
@@ -314,19 +315,21 @@ impl AppModel {
                 self.config.instances_path.clone(),
             ));
 
-        if let Some(path) = &self.config.instances_path {
-            let path_clone = path.clone();
-            let sender_clone = sender.input_sender().clone();
-            self.overview_grid.emit(OverviewInput::SetLoading(true));
-            self.overview_grid.emit(OverviewInput::GoBack);
-            crate::backend::core::tasks::spawn_io(move || {
-                let insts = scan_instances(&path_clone);
-                let _ = sender_clone.send(AppMsg::InstancesUpdated(insts));
-            });
-        } else {
-            self.instances.clear();
-            self.selected_instance = None;
-            self.rebuild_overview();
+        if instances_path_changed {
+            if let Some(path) = &self.config.instances_path {
+                let path_clone = path.clone();
+                let sender_clone = sender.input_sender().clone();
+                self.overview_grid.emit(OverviewInput::SetLoading(true));
+                self.overview_grid.emit(OverviewInput::GoBack);
+                crate::backend::core::tasks::spawn_io(move || {
+                    let insts = scan_instances(&path_clone);
+                    let _ = sender_clone.send(AppMsg::InstancesUpdated(insts));
+                });
+            } else {
+                self.instances.clear();
+                self.selected_instance = None;
+                self.rebuild_overview();
+            }
         }
     }
 }
