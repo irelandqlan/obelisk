@@ -288,8 +288,9 @@ impl AppModel {
     pub(crate) fn handle_config_updated(
         &mut self,
         sender: &ComponentSender<AppModel>,
-        new_config: Config,
+        mut new_config: Config,
     ) {
+        new_config.redact_console_logs = self.config.redact_console_logs;
         self.config = new_config.clone();
         self.setup_dialog
             .emit(SetupInput::UpdateConfig(new_config.clone()));

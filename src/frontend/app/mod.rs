@@ -779,6 +779,9 @@ impl SimpleComponent for AppModel {
             sender.input_sender(),
             |msg| match msg {
                 SettingsOutput::ConfigUpdated(new_config) => AppMsg::ConfigUpdated(new_config),
+                SettingsOutput::SetRedactConsoleLogs(enabled) => {
+                    AppMsg::SetRedactConsoleLogs(enabled)
+                }
                 SettingsOutput::OpenAccountManager => AppMsg::AccountAction,
                 SettingsOutput::DownloadProgress(msg) => AppMsg::DownloadProgress(msg),
             },
@@ -976,6 +979,9 @@ impl SimpleComponent for AppModel {
             default_console_buffer: gtk::TextBuffer::new(None),
             active_tab: "summary".to_string(),
             console_search_query: String::new(),
+            redact_console_logs: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(
+                config.redact_console_logs,
+            )),
             launch_after_download: None,
             toast_overlay: adw::ToastOverlay::new(),
             active_editor_type: None,
@@ -1192,6 +1198,11 @@ impl SimpleComponent for AppModel {
                 self.handle_playtime_data_ready(manager, data)
             }
             AppMsg::ConfigUpdated(new_config) => self.handle_config_updated(&sender, new_config),
+            AppMsg::SetRedactConsoleLogs(enabled) => {
+                self.config.redact_console_logs = enabled;
+                self.redact_console_logs
+                    .store(enabled, std::sync::atomic::Ordering::Relaxed);
+            }
             AppMsg::InstancesUpdated(instances) => {
                 self.handle_instances_updated(&sender, instances)
             }

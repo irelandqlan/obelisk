@@ -29,6 +29,7 @@ pub fn create_demo_config() -> Config {
         preferred_view_type: PreferredViewType::Grid,
         sort_by: SortBy::LastPlayed,
         is_demo: true,
+        redact_console_logs: true,
     }
 }
 

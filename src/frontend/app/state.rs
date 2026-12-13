@@ -29,6 +29,7 @@ use relm4::prelude::*;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::Child;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 pub struct AppModel {
@@ -80,6 +81,7 @@ pub struct AppModel {
     pub(crate) default_console_buffer: gtk::TextBuffer,
     pub(crate) active_tab: String,
     pub(crate) console_search_query: String,
+    pub(crate) redact_console_logs: Arc<AtomicBool>,
 
     // Download / UI state
     pub(crate) loading_instances: bool,
@@ -121,11 +123,20 @@ impl AppModel {
 
     pub(crate) fn get_console_buffer(&mut self, path: &std::path::Path) -> gtk::TextBuffer {
         self.instance_logs.entry(path.to_path_buf()).or_default();
+        let redact = self.config.redact_console_logs;
+        let sanitizer = redact.then(|| {
+            crate::backend::instance::log_sanitizer::LogSanitizer::from_config(&self.config, None)
+        });
         self.instance_consoles
             .entry(path.to_path_buf())
             .or_insert_with(|| {
                 let buf = gtk::TextBuffer::new(None);
-                buf.set_text(&format!("Console initialized for {}\n", path.display()));
+                let raw_msg = format!("Console initialized for {}\n", path.display());
+                let init_msg = match &sanitizer {
+                    Some(s) => s.sanitize(&raw_msg),
+                    None => raw_msg,
+                };
+                buf.set_text(&init_msg);
                 buf
             })
             .clone()

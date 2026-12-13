@@ -1,5 +1,6 @@
 use crate::backend::auth::account::get_active_account;
 use crate::backend::instance::launcher::{check_instance_assets, launch_instance, LaunchOptions};
+use crate::backend::instance::log_sanitizer::LogSanitizer;
 use crate::backend::instance::manager::scan_single_instance;
 use crate::backend::playtime::PlaySession;
 use crate::backend::runtime::versions::find_version_by_id;
@@ -213,6 +214,7 @@ impl AppModel {
             let instance_path = instance.path.clone();
             let config_clone = self.config.clone();
             let initial_account = get_active_account(&self.config).cloned();
+            let redact_flag = std::sync::Arc::clone(&self.redact_console_logs);
 
             thread::spawn(move || {
                 let start_time_chrono = Utc::now();
@@ -234,6 +236,11 @@ impl AppModel {
                     }
                 }
                 options.account = active_account;
+
+                let log_sanitizer = std::sync::Arc::new(LogSanitizer::from_config(
+                    &config_clone,
+                    options.account.as_ref(),
+                ));
 
                 // 2. Pre-launch asset & component check in background
                 if !check_instance_assets(&instance, &options) {
@@ -333,6 +340,8 @@ impl AppModel {
 
                         let s_clone = sender_clone.clone();
                         let ip_clone = instance_path.clone();
+                        let sanitizer_out = std::sync::Arc::clone(&log_sanitizer);
+                        let redact_out = std::sync::Arc::clone(&redact_flag);
                         if let Some(out) = stdout {
                             thread::spawn(move || {
                                 let mut reader = BufReader::new(out);
@@ -344,7 +353,11 @@ impl AppModel {
                                     if n == 0 {
                                         break;
                                     }
-                                    batch.push_str(&line);
+                                    if redact_out.load(std::sync::atomic::Ordering::Relaxed) {
+                                        batch.push_str(&sanitizer_out.sanitize(&line));
+                                    } else {
+                                        batch.push_str(&line);
+                                    }
                                     line.clear();
 
                                     if batch.len() > 4096 || last_send.elapsed() >= std::time::Duration::from_millis(50) {
@@ -360,6 +373,8 @@ impl AppModel {
 
                         let s_clone_err = sender_clone.clone();
                         let ip_clone_err = instance_path.clone();
+                        let sanitizer_err = std::sync::Arc::clone(&log_sanitizer);
+                        let redact_err = std::sync::Arc::clone(&redact_flag);
                         if let Some(err) = stderr {
                             thread::spawn(move || {
                                 let mut reader = BufReader::new(err);
@@ -371,7 +386,11 @@ impl AppModel {
                                     if n == 0 {
                                         break;
                                     }
-                                    batch.push_str(&line);
+                                    if redact_err.load(std::sync::atomic::Ordering::Relaxed) {
+                                        batch.push_str(&sanitizer_err.sanitize(&line));
+                                    } else {
+                                        batch.push_str(&line);
+                                    }
                                     line.clear();
 
                                     if batch.len() > 4096 || last_send.elapsed() >= std::time::Duration::from_millis(50) {
@@ -433,8 +452,17 @@ impl AppModel {
                                         flatpak_tip
                                     );
 
-                                    let _ = sender_clone
-                                        .send(AppMsg::ConsoleLog(instance_path.clone(), diagnosis));
+                                    let diag_msg = if redact_flag
+                                        .load(std::sync::atomic::Ordering::Relaxed)
+                                    {
+                                        log_sanitizer.sanitize(&diagnosis)
+                                    } else {
+                                        diagnosis
+                                    };
+                                    let _ = sender_clone.send(AppMsg::ConsoleLog(
+                                        instance_path.clone(),
+                                        diag_msg,
+                                    ));
                                 }
 
                                 let _ = sender_clone.send(AppMsg::ProcessFinished(
@@ -449,9 +477,16 @@ impl AppModel {
                         }
                     }
                     Err(e) => {
+                        let err_msg = format!("Launch failed: {}\n", e);
+                        let err_msg =
+                            if redact_flag.load(std::sync::atomic::Ordering::Relaxed) {
+                                log_sanitizer.sanitize(&err_msg)
+                            } else {
+                                err_msg
+                            };
                         let _ = sender_clone.send(AppMsg::ConsoleLog(
                             instance_path.clone(),
-                            format!("Launch failed: {}\n", e),
+                            err_msg,
                         ));
                         let _ = sender_clone.send(AppMsg::ShowToast(format!("Failed to launch '{}': {}", instance.name, e)));
                         let _ = sender_clone.send(AppMsg::ProcessFinished(

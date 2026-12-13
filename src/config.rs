@@ -23,6 +23,10 @@ pub enum SortBy {
     Playtime,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(default)]
 pub struct Config {
@@ -49,6 +53,9 @@ pub struct Config {
     pub sort_by: SortBy,
     #[serde(skip)]
     pub is_demo: bool,
+    /// Redact sensitive data from launch console logs (session-only; always re-enables on relaunch).
+    #[serde(skip, default = "default_true")]
+    pub redact_console_logs: bool,
 }
 
 impl Default for Config {
@@ -70,6 +77,7 @@ impl Default for Config {
             preferred_view_type: PreferredViewType::default(),
             sort_by: SortBy::default(),
             is_demo: false,
+            redact_console_logs: true,
         }
     }
 }
@@ -487,5 +495,18 @@ mod tests {
         let json = serde_json::to_string_pretty(&config).expect("Serialize failed");
         assert!(!json.contains("access_token"));
         assert!(!json.contains("refresh_token"));
+    }
+
+    #[test]
+    fn test_redact_console_logs_is_session_only() {
+        let mut config = Config::default();
+        assert!(config.redact_console_logs);
+
+        config.redact_console_logs = false;
+        let json = serde_json::to_string_pretty(&config).expect("Serialize failed");
+        assert!(!json.contains("redact_console_logs"));
+
+        let loaded: Config = serde_json::from_str(&json).expect("Deserialize failed");
+        assert!(loaded.redact_console_logs);
     }
 }

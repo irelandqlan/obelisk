@@ -36,6 +36,7 @@ pub enum AppMsg {
     RefreshPlaytime,
     PlaytimeDataReady(PlaytimeManager, Vec<(String, String, u64, bool)>), // manager, (id, name, seconds, is_detected)
     ConfigUpdated(Config),
+    SetRedactConsoleLogs(bool),
     SelectInstance(usize),
     AddInstance(Option<String>),
     HeaderAddInstance,

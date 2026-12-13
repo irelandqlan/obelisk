@@ -76,11 +76,14 @@ pub enum SettingsInput {
     DeleteJava(PathBuf),
     SetJavaVersions(Vec<JavaInstance>),
     ForwardProgress(crate::backend::download::manager::DownloadMsg),
+    SwitchRedactConsoleLogs(bool),
+    ConfirmDisableLogRedaction,
 }
 
 #[derive(Debug)]
 pub enum SettingsOutput {
     ConfigUpdated(Config),
+    SetRedactConsoleLogs(bool),
     OpenAccountManager,
     DownloadProgress(crate::backend::download::manager::DownloadMsg),
 }
@@ -252,6 +255,26 @@ impl SimpleComponent for SettingsDialog {
                                     #[watch]
                                     set_sensitive: model.config.default_instance_icon.is_some(),
                                     connect_clicked => SettingsInput::ClearDefaultIcon,
+                                }
+                            }
+                        },
+                    },
+
+                    adw::PreferencesGroup {
+                        set_title: "Privacy",
+
+                        adw::ActionRow {
+                            set_title: "Redact Sensitive Console Logs",
+                            set_subtitle: "Hides client ID, account info, tokens, and home paths in the launch console. Automatically re-enables on relaunch.",
+                            set_subtitle_lines: 2,
+
+                            add_suffix = &gtk::Switch {
+                                set_valign: gtk::Align::Center,
+                                #[watch]
+                                set_active: model.config.redact_console_logs,
+                                connect_state_set[sender] => move |_, state| {
+                                    sender.input(SettingsInput::SwitchRedactConsoleLogs(state));
+                                    gtk::glib::Propagation::Proceed
                                 }
                             }
                         },
@@ -527,6 +550,39 @@ impl SimpleComponent for SettingsDialog {
                     }
                 }
                 sender.input(SettingsInput::RefreshJava);
+            }
+            SettingsInput::SwitchRedactConsoleLogs(desired) => {
+                if desired == self.config.redact_console_logs {
+                    return;
+                }
+                if desired {
+                    self.config.redact_console_logs = true;
+                    let _ = sender.output(SettingsOutput::SetRedactConsoleLogs(true));
+                } else {
+                    let dialog = adw::AlertDialog::builder()
+                        .heading("Disable Console Log Redaction?")
+                        .body("Sensitive information — including your Microsoft client ID, account tokens, username, UUID, and home directory path — may appear in plain text in the launch console.\n\nDo not share console logs while this is disabled. Redaction will automatically turn back on the next time you restart Obelisk.")
+                        .close_response("cancel")
+                        .default_response("cancel")
+                        .build();
+
+                    dialog.add_response("cancel", "Cancel");
+                    dialog.add_response("disable", "Disable for Session");
+                    dialog.set_response_appearance("disable", adw::ResponseAppearance::Destructive);
+
+                    let sender_clone = sender.input_sender().clone();
+                    if let Some(parent) = relm4::main_application().active_window() {
+                        dialog.choose(&parent, None::<&gtk::gio::Cancellable>, move |res| {
+                            if res == "disable" {
+                                let _ = sender_clone.send(SettingsInput::ConfirmDisableLogRedaction);
+                            }
+                        });
+                    }
+                }
+            }
+            SettingsInput::ConfirmDisableLogRedaction => {
+                self.config.redact_console_logs = false;
+                let _ = sender.output(SettingsOutput::SetRedactConsoleLogs(false));
             }
         }
     }
