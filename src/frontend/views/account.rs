@@ -308,7 +308,6 @@ impl Component for AccountView {
                                         set_paintable: model.get_active_avatar().as_ref().map(|t| t as &gtk::gdk::Texture),
                                         #[watch]
                                         set_icon_name: if model.get_active_avatar().is_none() { Some("avatar-default-symbolic") } else { None },
-                                        set_css_classes: &["accent"],
                                     },
 
                                     gtk::Box {
