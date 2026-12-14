@@ -229,6 +229,7 @@ impl AppModel {
             OverviewOutput::ShareInstance(idx) => sender.input(AppMsg::ShareInstance(idx)),
             OverviewOutput::LayoutModeChanged(mode) => self.overview_layout = mode,
             OverviewOutput::AddInstance(tg) => sender.input(AppMsg::AddInstance(tg)),
+            OverviewOutput::ImportInstance => sender.input(AppMsg::ImportRequest),
             OverviewOutput::CreateGroup => sender.input(AppMsg::CreateGroupRequest),
             OverviewOutput::FolderChanged(folder_opt) => {
                 self.current_folder = folder_opt.clone();

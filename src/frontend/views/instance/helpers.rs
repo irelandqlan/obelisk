@@ -15,6 +15,7 @@ pub enum ContextMenuOutput {
     DeleteGroup(String),
     ShareInstance(usize),
     AddInstance(Option<String>),
+    ImportInstance,
     CreateGroup,
 }
 
@@ -190,6 +191,7 @@ pub fn create_library_popover(
     let main_section = gtk::gio::Menu::new();
 
     main_section.append(Some("Add Instance"), Some("lib.add_instance"));
+    main_section.append(Some("Import Instance"), Some("lib.import_instance"));
 
     // Only show "Add Group" if not inside a group
     if target_group.is_none() {
@@ -211,6 +213,11 @@ pub fn create_library_popover(
     let act = gtk::gio::SimpleAction::new("add_instance", None);
     let tg = target_group.clone();
     act.connect_activate(move |_, _| s(ContextMenuOutput::AddInstance(tg.clone())));
+    action_group.add_action(&act);
+
+    let s = sender.clone();
+    let act = gtk::gio::SimpleAction::new("import_instance", None);
+    act.connect_activate(move |_, _| s(ContextMenuOutput::ImportInstance));
     action_group.add_action(&act);
 
     if target_group.is_none() {

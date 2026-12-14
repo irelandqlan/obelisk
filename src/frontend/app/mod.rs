@@ -490,6 +490,28 @@ impl SimpleComponent for AppModel {
                                                     },
                                                 },
 
+                                                gtk::Button {
+                                                    set_has_frame: false,
+                                                    set_css_classes: &["flat", "menu-btn"],
+                                                    #[wrap(Some)]
+                                                    set_child = &gtk::Box {
+                                                        set_orientation: gtk::Orientation::Horizontal,
+                                                        set_spacing: 12,
+                                                        gtk::Image {
+                                                            set_icon_name: Some("document-open-symbolic"),
+                                                        },
+                                                        gtk::Label {
+                                                            set_label: "Import Instance...",
+                                                            set_hexpand: true,
+                                                            set_halign: gtk::Align::Start,
+                                                        },
+                                                    },
+                                                    connect_clicked[sender, top_add_popover] => move |_| {
+                                                        top_add_popover.popdown();
+                                                        sender.input(AppMsg::ImportRequest);
+                                                    },
+                                                },
+
                                                 gtk::Separator {
                                                     set_margin_top: 4,
                                                     set_margin_bottom: 4,
@@ -647,6 +669,28 @@ impl SimpleComponent for AppModel {
                                                     connect_clicked[sender, bottom_add_popover] => move |_| {
                                                         bottom_add_popover.popdown();
                                                         sender.input(AppMsg::HeaderAddInstance);
+                                                    },
+                                                },
+
+                                                gtk::Button {
+                                                    set_has_frame: false,
+                                                    set_css_classes: &["flat", "menu-btn"],
+                                                    #[wrap(Some)]
+                                                    set_child = &gtk::Box {
+                                                        set_orientation: gtk::Orientation::Horizontal,
+                                                        set_spacing: 12,
+                                                        gtk::Image {
+                                                            set_icon_name: Some("document-open-symbolic"),
+                                                        },
+                                                        gtk::Label {
+                                                            set_label: "Import Instance...",
+                                                            set_hexpand: true,
+                                                            set_halign: gtk::Align::Start,
+                                                        },
+                                                    },
+                                                    connect_clicked[sender, bottom_add_popover] => move |_| {
+                                                        bottom_add_popover.popdown();
+                                                        sender.input(AppMsg::ImportRequest);
                                                     },
                                                 },
 

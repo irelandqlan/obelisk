@@ -93,6 +93,8 @@ pub enum OverviewOutput {
     CreateGroup,
     /// Trigger "Add Instance" dialog.
     AddInstance(Option<String>),
+    /// Trigger "Import Instance" dialog.
+    ImportInstance,
     /// Rename a group.
     RenameGroup(String),
     /// Delete a group.
@@ -480,6 +482,9 @@ impl SimpleComponent for OverviewGrid {
                               helpers::ContextMenuOutput::AddInstance(tg) => {
                                   s.output(OverviewOutput::AddInstance(tg)).ok();
                               }
+                              helpers::ContextMenuOutput::ImportInstance => {
+                                  s.output(OverviewOutput::ImportInstance).ok();
+                              }
                               helpers::ContextMenuOutput::CreateGroup => {
                                   s.output(OverviewOutput::CreateGroup).ok();
                               }
@@ -764,13 +769,6 @@ impl OverviewGrid {
             txt_box.append(&lbl);
             txt_box.append(&sub);
             card.append(&txt_box);
-
-            let arrow = gtk::Image::builder()
-                .icon_name("go-next-symbolic")
-                .css_classes(vec!["dim-label"])
-                .margin_end(4)
-                .build();
-            card.append(&arrow);
 
             let menu_btn = gtk::MenuButton::builder()
                 .icon_name("view-more-symbolic")
