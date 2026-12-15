@@ -44,6 +44,7 @@ impl Default for LaunchOptions {
 
 /// Extract native .so/.dll files from a classifier JAR into the given directory.
 fn extract_natives_jar(jar_path: &Path, natives_dir: &Path) -> Result<(), String> {
+    const MAX_NATIVE_BYTES: u64 = 128 * 1024 * 1024;
     let file = fs::File::open(jar_path)
         .map_err(|e| format!("Failed to open natives jar {:?}: {}", jar_path, e))?;
     let mut archive = zip::ZipArchive::new(file)
@@ -51,26 +52,35 @@ fn extract_natives_jar(jar_path: &Path, natives_dir: &Path) -> Result<(), String
 
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
-        let name = entry.name().to_string();
+        if entry.is_dir() || entry.is_symlink() {
+            continue;
+        }
+        let Some(enclosed) = entry.enclosed_name() else {
+            continue;
+        };
+        let name = enclosed.to_string_lossy().to_string();
 
-        // Skip directories and META-INF
-        if entry.is_dir() || name.starts_with("META-INF") {
+        // Skip META-INF
+        if name.starts_with("META-INF") {
             continue;
         }
 
         // Only extract native shared libraries
         if name.ends_with(".so") || name.ends_with(".dll") || name.ends_with(".dylib") {
             // Use just the filename, strip any subdirectory path
-            let file_name = Path::new(&name)
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or(name.clone());
-
-            let out_path = natives_dir.join(&file_name);
+            let Some(file_name) = enclosed.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            let out_path =
+                crate::backend::core::fs_utils::safe_join_filename(natives_dir, file_name)?;
             let mut out_file = fs::File::create(&out_path)
                 .map_err(|e| format!("Failed to create native file {:?}: {}", out_path, e))?;
-            std::io::copy(&mut entry, &mut out_file)
-                .map_err(|e| format!("Failed to extract native {:?}: {}", name, e))?;
+            crate::backend::core::fs_utils::copy_bounded(
+                &mut entry,
+                &mut out_file,
+                MAX_NATIVE_BYTES,
+            )
+            .map_err(|e| format!("Failed to extract native {:?}: {}", name, e))?;
         }
     }
     Ok(())

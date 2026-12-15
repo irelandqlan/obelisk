@@ -227,10 +227,16 @@ impl AppModel {
                     if account.account_type == crate::backend::auth::microsoft::AccountType::Microsoft {
                         let status = crate::backend::auth::account::verify_account_status(account);
                         if matches!(status, crate::backend::auth::account::AccountStatus::Expired | crate::backend::auth::account::AccountStatus::ExpiringSoon) {
-                            let client_id = config_clone.microsoft_client_id.clone().unwrap_or_else(|| "00000000402b5328".to_string());
-                            if let Ok(refreshed) = crate::backend::auth::account::refresh_single_account(account, &client_id) {
-                                let _ = sender_clone.send(AppMsg::RefreshAccountResult(Ok(refreshed.clone())));
-                                active_account = Some(refreshed);
+                            if let Some(client_id) = config_clone
+                                .microsoft_client_id
+                                .as_deref()
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                            {
+                                if let Ok(refreshed) = crate::backend::auth::account::refresh_single_account(account, client_id) {
+                                    let _ = sender_clone.send(AppMsg::RefreshAccountResult(Ok(refreshed.clone())));
+                                    active_account = Some(refreshed);
+                                }
                             }
                         }
                     }

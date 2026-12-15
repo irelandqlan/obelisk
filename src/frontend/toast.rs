@@ -118,6 +118,7 @@ pub fn show_toast<W: IsA<gtk::Widget>>(start: &W, message: impl Into<String>) {
 
     let toast = adw::Toast::builder()
         .title(&message)
+        .use_markup(false)
         .timeout(timeout_secs)
         .priority(adw::ToastPriority::Normal)
         .build();
@@ -145,6 +146,7 @@ pub fn show_important_toast<W: IsA<gtk::Widget>>(start: &W, message: impl Into<S
 
     let toast = adw::Toast::builder()
         .title(&message)
+        .use_markup(false)
         .timeout(IMPORTANT_TIMEOUT_SECS)
         .priority(adw::ToastPriority::High)
         .build();
@@ -182,6 +184,7 @@ pub fn show_action_toast<W, F>(
 
     let toast = adw::Toast::builder()
         .title(&message)
+        .use_markup(false)
         .button_label(&button_label)
         .timeout(IMPORTANT_TIMEOUT_SECS)
         .priority(adw::ToastPriority::High)

@@ -43,8 +43,10 @@ fn main() {
         .collect();
 
     let _sandbox_guard = if is_sandbox {
-        let sandbox_root =
-            std::env::temp_dir().join(format!("obelisk-sandbox-{}", std::process::id()));
+        let sandbox_root = std::env::temp_dir().join(format!(
+            "obelisk-sandbox-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
         for sub in ["config/obelisk", "data/obelisk", "cache/obelisk"] {
             let _ = std::fs::create_dir_all(sandbox_root.join(sub));
         }

@@ -23,6 +23,7 @@ impl FactoryComponent for AccountRow {
 
     view! {
         adw::ActionRow {
+            set_use_markup: false,
             set_title: &self.account.username,
             #[watch]
             set_subtitle: &self.get_subtitle(),

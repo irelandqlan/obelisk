@@ -81,7 +81,21 @@ impl AppModel {
     }
 
     pub(crate) fn handle_login_device_code(&self, code: String, uri: String) {
-        crate::frontend::utils::file::open_url(&uri);
+        let is_ms_https = reqwest::Url::parse(&uri)
+            .map(|u| {
+                u.scheme() == "https"
+                    && u.host_str().is_some_and(|h| {
+                        let h = h.to_ascii_lowercase();
+                        h == "microsoft.com"
+                            || h.ends_with(".microsoft.com")
+                            || h == "microsoftonline.com"
+                            || h.ends_with(".microsoftonline.com")
+                    })
+            })
+            .unwrap_or(false);
+        if is_ms_https {
+            crate::frontend::utils::file::open_url(&uri);
+        }
 
         let entry = gtk::Entry::builder()
             .text(&code)

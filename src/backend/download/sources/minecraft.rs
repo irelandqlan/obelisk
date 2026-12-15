@@ -385,6 +385,9 @@ pub fn download_minecraft_data_internal(
             .into_par_iter()
             .try_for_each(|(name, obj)| -> Result<(), String> {
                 let hash = &obj.hash;
+                if hash.len() != 40 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    return Err(format!("Invalid asset SHA-1 hash: {:?}", hash));
+                }
                 let prefix = &hash[0..2];
                 let path = objects_folder.join(prefix).join(hash);
 
@@ -411,8 +414,26 @@ pub fn download_minecraft_data_internal(
                         .map_err(|e| e.to_string())?
                         .error_for_status()
                         .map_err(|e| e.to_string())?;
-                    let mut file = fs::File::create(&path).map_err(|e| e.to_string())?;
-                    std::io::copy(&mut resp, &mut file).map_err(|e| e.to_string())?;
+                    let part_path = path.with_extension(format!(
+                        "part.{}",
+                        uuid::Uuid::new_v4().simple()
+                    ));
+                    let mut file = fs::File::create(&part_path).map_err(|e| e.to_string())?;
+                    if let Err(e) = std::io::copy(&mut resp, &mut file) {
+                        let _ = fs::remove_file(&part_path);
+                        return Err(e.to_string());
+                    }
+                    drop(file);
+                    if !crate::backend::core::fs_utils::verify_sha1_file(&part_path, hash)
+                        .unwrap_or(false)
+                    {
+                        let _ = fs::remove_file(&part_path);
+                        return Err(format!("Asset SHA-1 mismatch for {}", name));
+                    }
+                    fs::rename(&part_path, &path).map_err(|e| {
+                        let _ = fs::remove_file(&part_path);
+                        e.to_string()
+                    })?;
                 }
 
                 let current = downloaded_count.fetch_add(1, Ordering::SeqCst) + 1;
@@ -478,7 +499,11 @@ pub fn download_minecraft_data_internal(
                     return Err(err_msg);
                 }
             };
-            let mut file = match fs::File::create(&client_jar_file) {
+            let part_path = client_jar_file.with_extension(format!(
+                "part.{}",
+                uuid::Uuid::new_v4().simple()
+            ));
+            let mut file = match fs::File::create(&part_path) {
                 Ok(f) => f,
                 Err(e) => {
                     let err_msg = e.to_string();
@@ -487,6 +512,26 @@ pub fn download_minecraft_data_internal(
                 }
             };
             if let Err(e) = std::io::copy(&mut resp, &mut file) {
+                let _ = fs::remove_file(&part_path);
+                let err_msg = e.to_string();
+                item_callback("Minecraft Client Jar".to_string(), crate::backend::download::manager::TaskItemStatus::Failed(err_msg.clone()), crate::backend::download::manager::DownloadedItemType::MinecraftComponent);
+                return Err(err_msg);
+            }
+            drop(file);
+            if !downloads.client.sha1.is_empty()
+                && !crate::backend::core::fs_utils::verify_sha1_file(
+                    &part_path,
+                    &downloads.client.sha1,
+                )
+                .unwrap_or(false)
+            {
+                let _ = fs::remove_file(&part_path);
+                let err_msg = "Minecraft Client Jar SHA-1 verification failed".to_string();
+                item_callback("Minecraft Client Jar".to_string(), crate::backend::download::manager::TaskItemStatus::Failed(err_msg.clone()), crate::backend::download::manager::DownloadedItemType::MinecraftComponent);
+                return Err(err_msg);
+            }
+            if let Err(e) = fs::rename(&part_path, &client_jar_file) {
+                let _ = fs::remove_file(&part_path);
                 let err_msg = e.to_string();
                 item_callback("Minecraft Client Jar".to_string(), crate::backend::download::manager::TaskItemStatus::Failed(err_msg.clone()), crate::backend::download::manager::DownloadedItemType::MinecraftComponent);
                 return Err(err_msg);
@@ -831,7 +876,10 @@ fn download_lib_internal(
                 download_url.push_str(&rel_path);
             }
 
-            let full_path = data_path.join("libraries").join(&rel_path);
+            let full_path = crate::backend::core::fs_utils::safe_join_relative(
+                &data_path.join("libraries"),
+                &rel_path,
+            )?;
             let mut needs_lib = !full_path.exists();
             if !needs_lib {
                 if let Ok(m) = full_path.metadata() {
@@ -853,8 +901,27 @@ fn download_lib_internal(
                     .map_err(|e| e.to_string())?
                     .error_for_status()
                     .map_err(|e| e.to_string())?;
-                let mut file = fs::File::create(&full_path).map_err(|e| e.to_string())?;
-                std::io::copy(&mut resp, &mut file).map_err(|e| e.to_string())?;
+                let part_path = full_path.with_extension(format!(
+                    "part.{}",
+                    uuid::Uuid::new_v4().simple()
+                ));
+                let mut file = fs::File::create(&part_path).map_err(|e| e.to_string())?;
+                if let Err(e) = std::io::copy(&mut resp, &mut file) {
+                    let _ = fs::remove_file(&part_path);
+                    return Err(e.to_string());
+                }
+                drop(file);
+                if !artifact.sha1.is_empty()
+                    && !crate::backend::core::fs_utils::verify_sha1_file(&part_path, &artifact.sha1)
+                        .unwrap_or(false)
+                {
+                    let _ = fs::remove_file(&part_path);
+                    return Err(format!("Library SHA-1 mismatch for {}", lib.name));
+                }
+                fs::rename(&part_path, &full_path).map_err(|e| {
+                    let _ = fs::remove_file(&part_path);
+                    e.to_string()
+                })?;
             }
 
             let current = lib_count.fetch_add(1, Ordering::SeqCst) + 1;

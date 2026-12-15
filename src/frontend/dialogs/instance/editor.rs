@@ -381,6 +381,7 @@ impl InstanceEditorDialog {
 
             let row = adw::ActionRow::builder()
                 .title(&item.name)
+                .use_markup(false)
                 .activatable(true)
                 .focusable(false)
                 .build();

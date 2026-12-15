@@ -480,7 +480,10 @@ pub fn search_mods(
 
     let mut url = format!(
         "{}/search?query={}&limit={}&offset={}",
-        MODRINTH_API_BASE, query, limit, offset
+        MODRINTH_API_BASE,
+        urlencoding::encode(query),
+        limit,
+        offset
     );
     if !facets_str.is_empty() {
         url.push_str(&format!("&facets={}", urlencoding::encode(&facets_str)));
@@ -538,7 +541,11 @@ pub fn get_project_versions(
         }
     }
 
-    let mut url = format!("{}/project/{}/version", MODRINTH_API_BASE, project_id);
+    let mut url = format!(
+        "{}/project/{}/version",
+        MODRINTH_API_BASE,
+        urlencoding::encode(project_id)
+    );
 
     let mut params = Vec::new();
     if let Some(v) = game_version {
@@ -589,7 +596,11 @@ pub fn get_project(id_or_slug: &str) -> Result<ModProject, String> {
         }
     }
 
-    let url = format!("{}/project/{}", MODRINTH_API_BASE, id_or_slug);
+    let url = format!(
+        "{}/project/{}",
+        MODRINTH_API_BASE,
+        urlencoding::encode(id_or_slug)
+    );
     let response = HTTP_CLIENT
         .get(url)
         .send()
@@ -618,7 +629,9 @@ pub fn get_project(id_or_slug: &str) -> Result<ModProject, String> {
 pub fn get_version_by_hash(hash: &str, algorithm: &str) -> Result<ModVersion, String> {
     let url = format!(
         "{}/version_file/{}?algorithm={}",
-        MODRINTH_API_BASE, hash, algorithm
+        MODRINTH_API_BASE,
+        urlencoding::encode(hash),
+        urlencoding::encode(algorithm)
     );
     let response = HTTP_CLIENT
         .get(url)
@@ -682,7 +695,11 @@ pub fn install_mod_with_dependencies(
 ) -> Result<Vec<PathBuf>, String> {
     progress_callback("Resolving Modrinth dependencies...".to_string(), 0.1);
     let version = if let Some(vid) = target_version {
-        let url = format!("{}/version/{}", MODRINTH_API_BASE, vid);
+        let url = format!(
+            "{}/version/{}",
+            MODRINTH_API_BASE,
+            urlencoding::encode(&vid)
+        );
         let response = HTTP_CLIENT
             .get(&url)
             .send()
@@ -746,9 +763,22 @@ pub fn download_mod(version: &ModVersion, mods_dir: &Path) -> Result<PathBuf, St
         .or_else(|| version.files.first())
         .ok_or_else(|| "No files found for this version".to_string())?;
 
-    let dest_path = mods_dir.join(&file.filename);
+    let dest_path = crate::backend::core::fs_utils::safe_join_filename(mods_dir, &file.filename)?;
 
-    if dest_path.exists() && dest_path.metadata().map(|m| m.len() == file.size).unwrap_or(false) {
+    let verify_file = |p: &Path| -> bool {
+        if let Some(sha512) = file.hashes.get("sha512") {
+            return crate::backend::core::fs_utils::verify_sha512_file(p, sha512).unwrap_or(false);
+        }
+        if let Some(sha1) = file.hashes.get("sha1") {
+            return crate::backend::core::fs_utils::verify_sha1_file(p, sha1).unwrap_or(false);
+        }
+        true
+    };
+
+    if dest_path.exists()
+        && dest_path.metadata().map(|m| m.len() == file.size).unwrap_or(false)
+        && verify_file(&dest_path)
+    {
         return Ok(dest_path);
     }
 
@@ -760,8 +790,23 @@ pub fn download_mod(version: &ModVersion, mods_dir: &Path) -> Result<PathBuf, St
         return Err(format!("Download error: {}", response.status()));
     }
 
-    let mut dest_file = std::fs::File::create(&dest_path).map_err(|e| e.to_string())?;
-    std::io::copy(&mut response, &mut dest_file).map_err(|e| e.to_string())?;
+    let part_path = dest_path.with_extension(format!("part.{}", uuid::Uuid::new_v4().simple()));
+    let mut dest_file = std::fs::File::create(&part_path).map_err(|e| e.to_string())?;
+    if let Err(e) = std::io::copy(&mut response, &mut dest_file) {
+        let _ = std::fs::remove_file(&part_path);
+        return Err(e.to_string());
+    }
+    drop(dest_file);
+
+    if !verify_file(&part_path) {
+        let _ = std::fs::remove_file(&part_path);
+        return Err(format!("Checksum verification failed for {}", file.filename));
+    }
+
+    std::fs::rename(&part_path, &dest_path).map_err(|e| {
+        let _ = std::fs::remove_file(&part_path);
+        e.to_string()
+    })?;
 
     Ok(dest_path)
 }

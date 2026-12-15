@@ -142,6 +142,11 @@ pub fn scan_assets(
                             {
                                 let mut type_sizes: HashMap<String, u64> = HashMap::new();
                                 for (key, obj) in &index.objects {
+                                    if obj.hash.len() < 2
+                                        || !obj.hash.bytes().all(|b| b.is_ascii_hexdigit())
+                                    {
+                                        continue;
+                                    }
                                     let prefix = &obj.hash[0..2];
                                     let obj_path = objects_dir.join(prefix).join(&obj.hash);
                                     let actual_size = if obj_path.exists() {

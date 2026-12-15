@@ -95,11 +95,13 @@ pub fn download_and_extract_with_progress<F>(
 {
     let redirect_url = format!(
         "https://api.foojay.io/disco/v3.0/ids/{}/redirect",
-        package_id
+        urlencoding::encode(package_id)
     );
 
     let client = match reqwest::blocking::Client::builder()
         .user_agent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36")
+        .https_only(true)
+        .connect_timeout(std::time::Duration::from_secs(15))
         .redirect(reqwest::redirect::Policy::limited(10))
         .build()
     {
@@ -142,7 +144,10 @@ pub fn download_and_extract_with_progress<F>(
         progress_callback(JavaDownloadProgress::Error(e.to_string()));
         return;
     }
-    let download_path = target_dir.join(filename);
+    let download_path = target_dir.join(format!(
+        "java_download_{}.tmp",
+        uuid::Uuid::new_v4().simple()
+    ));
 
     let total_size = response.content_length().unwrap_or(0);
     let mut file = match fs::File::create(&download_path) {

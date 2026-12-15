@@ -4,7 +4,7 @@ use crate::backend::instance::manager::{
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha512};
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::Path;
 use zip::{write::SimpleFileOptions, ZipArchive, ZipWriter};
 
@@ -43,18 +43,28 @@ impl SharedInstance {
     }
 
     pub fn from_code(code: &str) -> Result<Self, String> {
+        const MAX_CODE_LEN: usize = 2 * 1024 * 1024;
+        const MAX_JSON_BYTES: u64 = 2 * 1024 * 1024;
+
         let code = code.trim();
+        if code.len() > MAX_CODE_LEN {
+            return Err("Share code exceeds maximum allowed size.".to_string());
+        }
         use base64::{engine::general_purpose, Engine as _};
         let decoded = general_purpose::URL_SAFE_NO_PAD
             .decode(code)
             .map_err(|e| e.to_string())?;
 
         use flate2::read::ZlibDecoder;
-        let mut decoder = ZlibDecoder::new(&decoded[..]);
+        let decoder = ZlibDecoder::new(&decoded[..]);
+        let mut limited = decoder.take(MAX_JSON_BYTES + 1);
         let mut json = String::new();
-        decoder
+        limited
             .read_to_string(&mut json)
             .map_err(|e| e.to_string())?;
+        if json.len() as u64 > MAX_JSON_BYTES {
+            return Err("Decompressed share code exceeds maximum allowed size.".to_string());
+        }
 
         serde_json::from_str(&json).map_err(|e| e.to_string())
     }
@@ -161,9 +171,12 @@ pub fn export_instance_to_zip(
 ) -> Result<(), String> {
     let file = std::fs::File::create(output_path).map_err(|e| e.to_string())?;
     let mut zip = ZipWriter::new(file);
-    let options = SimpleFileOptions::default()
+    let dir_options = SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated)
         .unix_permissions(0o755);
+    let file_options = SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated)
+        .unix_permissions(0o644);
 
     let instance_path = &instance.path;
 
@@ -172,9 +185,12 @@ pub fn export_instance_to_zip(
     let total_files = WalkDir::new(instance_path).into_iter().count();
     let mut current_file = 0;
 
-    // Walk through the instance directory
-    for entry in WalkDir::new(instance_path) {
+    // Walk through the instance directory (never follow symlinks)
+    for entry in WalkDir::new(instance_path).follow_links(false) {
         let entry = entry.map_err(|e| e.to_string())?;
+        if entry.path_is_symlink() {
+            continue;
+        }
         let path = entry.path();
         let name = path
             .strip_prefix(instance_path)
@@ -187,7 +203,7 @@ pub fn export_instance_to_zip(
         }
 
         // Skip some folders to keep the zip size reasonable
-        if path.is_dir() {
+        if entry.file_type().is_dir() {
             let dir_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
             if dir_name == "logs" || dir_name == "cache" || dir_name == "screenshots" {
                 continue;
@@ -195,16 +211,13 @@ pub fn export_instance_to_zip(
             if name.as_os_str().is_empty() {
                 continue;
             }
-            zip.add_directory(name.to_string_lossy(), options)
+            zip.add_directory(name.to_string_lossy(), dir_options)
                 .map_err(|e| e.to_string())?;
-        } else {
-            // Skip large files or irrelevant ones if needed
-            zip.start_file(name.to_string_lossy(), options)
+        } else if entry.file_type().is_file() {
+            zip.start_file(name.to_string_lossy(), file_options)
                 .map_err(|e| e.to_string())?;
             let mut f = std::fs::File::open(path).map_err(|e| e.to_string())?;
-            let mut buffer = Vec::new();
-            f.read_to_end(&mut buffer).map_err(|e| e.to_string())?;
-            zip.write_all(&buffer).map_err(|e| e.to_string())?;
+            std::io::copy(&mut f, &mut zip).map_err(|e| e.to_string())?;
         }
     }
 
@@ -233,21 +246,28 @@ pub fn import_instance_from_zip(
 
     for i in 0..archive.len() {
         let file = archive.by_index(i).map_err(|e| e.to_string())?;
-        let name = file.name();
+        let Some(enclosed) = file.enclosed_name() else {
+            continue;
+        };
+        let mut comps = enclosed.components();
+        let first = comps.next();
+        let has_more = comps.next().is_some();
 
-        if let Some(first_slash) = name.find('/') {
-            let prefix = &name[..first_slash];
-            match common_prefix {
-                None => common_prefix = Some(prefix.to_string()),
-                Some(ref p) if p != prefix => {
-                    has_files_at_root = true;
-                    break;
+        if let Some(std::path::Component::Normal(prefix_os)) = first {
+            if has_more || file.is_dir() {
+                let prefix = prefix_os.to_string_lossy().to_string();
+                match common_prefix {
+                    None => common_prefix = Some(prefix),
+                    Some(ref p) if *p != prefix => {
+                        has_files_at_root = true;
+                        break;
+                    }
+                    _ => {}
                 }
-                _ => {}
+            } else {
+                has_files_at_root = true;
+                break;
             }
-        } else if !name.is_empty() {
-            has_files_at_root = true;
-            break;
         }
     }
 
@@ -281,10 +301,18 @@ pub fn import_instance_from_zip(
 
     std::fs::create_dir_all(&target_dir).map_err(|e| e.to_string())?;
 
+    const MAX_ZIP_FILE_BYTES: u64 = 512 * 1024 * 1024;
+    const MAX_ZIP_TOTAL_BYTES: u64 = 8 * 1024 * 1024 * 1024;
+    let mut total_extracted: u64 = 0;
+
     let total_files = archive.len();
     for i in 0..total_files {
         let mut file = archive.by_index(i).map_err(|e| e.to_string())?;
-        
+
+        if file.is_symlink() {
+            continue;
+        }
+
         // Use enclosed_name to guard against Zip Slip / path traversal
         let safe_path = match file.enclosed_name() {
             Some(p) => p.to_path_buf(),
@@ -325,9 +353,19 @@ pub fn import_instance_from_zip(
                     std::fs::create_dir_all(p).map_err(|e| e.to_string())?;
                 }
             }
+            let remaining = MAX_ZIP_TOTAL_BYTES.saturating_sub(total_extracted);
+            let limit = MAX_ZIP_FILE_BYTES.min(remaining);
             let mut outfile = std::fs::File::create(&outpath).map_err(|e| e.to_string())?;
-            std::io::copy(&mut file, &mut outfile).map_err(|e| e.to_string())?;
+            let written =
+                crate::backend::core::fs_utils::copy_bounded(&mut file, &mut outfile, limit)
+                    .map_err(|e| format!("Failed to extract '{}': {}", name, e))?;
+            total_extracted = total_extracted.saturating_add(written);
         }
+    }
+
+    // Strip any untrusted custom JavaPath override from imported instance.cfg
+    if target_dir.join("instance.cfg").exists() {
+        let _ = crate::backend::instance::manager::remove_instance_java(&target_dir);
     }
 
     progress(1.0, "Instance imported successfully.".to_string());

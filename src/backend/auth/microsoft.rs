@@ -12,7 +12,7 @@ const XSTS_AUTH_URL: &str = "https://xsts.auth.xboxlive.com/xsts/authorize";
 const MC_AUTH_URL: &str = "https://api.minecraftservices.com/authentication/login_with_xbox";
 const MC_PROFILE_URL: &str = "https://api.minecraftservices.com/minecraft/profile";
 fn build_client() -> &'static reqwest::blocking::Client {
-    crate::backend::core::http::client()
+    crate::backend::core::http::auth_client()
 }
 
 // ─── Serde Structs ──────────────────────────────────────────────────────────
@@ -146,7 +146,7 @@ pub enum AccountType {
 
 // ─── Account (stored in config) ─────────────────────────────────────────────
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Account {
     pub username: String,
     pub uuid: String,
@@ -159,6 +159,33 @@ pub struct Account {
     pub account_type: AccountType,
 }
 
+impl std::fmt::Debug for Account {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Account")
+            .field("username", &self.username)
+            .field("uuid", &self.uuid)
+            .field(
+                "access_token",
+                &if self.access_token.is_empty() {
+                    "<empty>"
+                } else {
+                    "[REDACTED]"
+                },
+            )
+            .field(
+                "refresh_token",
+                &if self.refresh_token.is_empty() {
+                    "<empty>"
+                } else {
+                    "[REDACTED]"
+                },
+            )
+            .field("token_expiry", &self.token_expiry)
+            .field("account_type", &self.account_type)
+            .finish()
+    }
+}
+
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
 pub fn now_secs() -> u64 {
@@ -169,6 +196,17 @@ pub fn now_secs() -> u64 {
 }
 
 // ─── Public API ─────────────────────────────────────────────────────────────
+
+fn truncate_error_body(body: &str) -> String {
+    const MAX_LEN: usize = 200;
+    let trimmed = body.trim();
+    if trimmed.chars().count() <= MAX_LEN {
+        trimmed.to_string()
+    } else {
+        let short: String = trimmed.chars().take(MAX_LEN).collect();
+        format!("{}...", short)
+    }
+}
 
 /// Step 1: Request a device code from Microsoft.
 pub fn start_device_code_flow(client_id: &str) -> Result<DeviceCodeResponse, AuthError> {
@@ -186,7 +224,11 @@ pub fn start_device_code_flow(client_id: &str) -> Result<DeviceCodeResponse, Aut
     let status = resp.status();
     if !status.is_success() {
         let body = resp.text().unwrap_or_default();
-        return Err(AuthError::DeviceCodeRequestFailed(format!("({}) {}", status, body)));
+        return Err(AuthError::DeviceCodeRequestFailed(format!(
+            "({}) {}",
+            status,
+            truncate_error_body(&body)
+        )));
     }
 
     resp.json::<DeviceCodeResponse>()
@@ -201,11 +243,11 @@ pub fn poll_for_ms_token(
     expires_in: u64,
 ) -> Result<(String, String), AuthError> {
     let client = build_client();
-    let deadline = now_secs() + expires_in;
-    let poll_interval = Duration::from_secs(interval.max(5));
+    let deadline = std::time::Instant::now() + Duration::from_secs(expires_in);
+    let mut poll_interval = Duration::from_secs(interval.max(5));
 
     loop {
-        if now_secs() >= deadline {
+        if std::time::Instant::now() >= deadline {
             return Err(AuthError::DeviceCodeExpired);
         }
 
@@ -234,7 +276,7 @@ pub fn poll_for_ms_token(
             match err.error.as_str() {
                 "authorization_pending" => continue,
                 "slow_down" => {
-                    std::thread::sleep(Duration::from_secs(5));
+                    poll_interval += Duration::from_secs(5);
                     continue;
                 }
                 "authorization_declined" => return Err(AuthError::AuthorizationDeclined),
@@ -243,13 +285,17 @@ pub fn poll_for_ms_token(
                     return Err(AuthError::Network(format!(
                         "Auth error: {}: {}",
                         other,
-                        err.error_description.unwrap_or_default()
+                        truncate_error_body(&err.error_description.unwrap_or_default())
                     )))
                 }
             }
         }
 
-        return Err(AuthError::Network(format!("Unexpected response ({}): {}", status, body)));
+        return Err(AuthError::Network(format!(
+            "Unexpected response ({}): {}",
+            status,
+            truncate_error_body(&body)
+        )));
     }
 }
 
@@ -474,4 +520,25 @@ pub fn select_minecraft_cape(mc_token: &str, cape_id: Option<&str>) -> Result<()
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_account_debug_redacts_tokens() {
+        let account = Account {
+            username: "Steve".to_string(),
+            uuid: "550e8400-e29b-41d4-a716-446655440000".to_string(),
+            access_token: "super-secret-access-token".to_string(),
+            refresh_token: "super-secret-refresh-token".to_string(),
+            token_expiry: 1700000000,
+            account_type: AccountType::Microsoft,
+        };
+        let dbg = format!("{:?}", account);
+        assert!(!dbg.contains("super-secret-access-token"));
+        assert!(!dbg.contains("super-secret-refresh-token"));
+        assert!(dbg.contains("[REDACTED]"));
+    }
 }

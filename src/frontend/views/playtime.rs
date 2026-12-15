@@ -130,6 +130,7 @@ impl PlaytimeView {
 
         for (_id, name, seconds, last_played, session_count, is_detected) in &self.instance_data {
             let row = adw::ActionRow::new();
+            row.set_use_markup(false);
             if *is_detected {
                 row.set_title(name);
             } else {
@@ -188,11 +189,13 @@ impl PlaytimeView {
 
         if self.recent_sessions.is_empty() {
             let row = adw::ActionRow::new();
+            row.set_use_markup(false);
             row.set_title("No recent activity");
             self.history_list_box.append(&row);
         } else {
             for (name, duration, end_time) in &self.recent_sessions {
                 let row = adw::ActionRow::new();
+            row.set_use_markup(false);
                 row.set_title(name);
                 row.set_subtitle(&format!(
                     "{} • {}",

@@ -47,6 +47,7 @@ impl FactoryComponent for DownloadJobRow {
 
     view! {
         adw::ActionRow {
+            set_use_markup: false,
             #[watch]
             set_title: &self.job.title,
             #[watch]
@@ -150,6 +151,7 @@ impl FactoryComponent for DownloadedItemRow {
 
     view! {
         adw::ActionRow {
+            set_use_markup: false,
             #[watch]
             set_title: &self.item.name,
             #[watch]

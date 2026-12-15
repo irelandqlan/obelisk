@@ -271,14 +271,34 @@ fn parse_description(val: &serde_json::Value) -> String {
     }
 }
 
+fn sanitize_cfg_value(value: &str) -> String {
+    value.replace(['\r', '\n', '\0'], " ").trim().to_string()
+}
+
 fn extract_icon_to_cache(
     archive: &mut zip::ZipArchive<fs::File>,
     icon_path_in_jar: &str,
     cache_filename: &str,
 ) -> Option<String> {
+    const MAX_ICON_BYTES: u64 = 2 * 1024 * 1024;
     let clean_path = icon_path_in_jar
         .strip_prefix('/')
         .unwrap_or(icon_path_in_jar);
+    let safe_cache_name: String = cache_filename
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let safe_cache_name = safe_cache_name.trim_start_matches('.');
+    if safe_cache_name.is_empty() {
+        return None;
+    }
+
     if let Ok(mut icon_file) = archive.by_name(clean_path) {
         let icons_dir = if crate::config::Config::is_sandbox() {
             Some(crate::config::Config::get_cache_dir().join("icons"))
@@ -288,10 +308,20 @@ fn extract_icon_to_cache(
         };
         if let Some(icons_dir) = icons_dir {
             let _ = fs::create_dir_all(&icons_dir);
-            let out_path = icons_dir.join(cache_filename);
+            let out_path =
+                crate::backend::core::fs_utils::safe_join_filename(&icons_dir, safe_cache_name)
+                    .ok()?;
             if let Ok(mut out_file) = fs::File::create(&out_path) {
-                if std::io::copy(&mut icon_file, &mut out_file).is_ok() {
+                if crate::backend::core::fs_utils::copy_bounded(
+                    &mut icon_file,
+                    &mut out_file,
+                    MAX_ICON_BYTES,
+                )
+                .is_ok()
+                {
                     return Some(out_path.to_string_lossy().to_string());
+                } else {
+                    let _ = fs::remove_file(&out_path);
                 }
             }
         }
@@ -878,7 +908,9 @@ pub fn create_instance(
     fs::create_dir_all(minecraft_dir.join("mods"))
         .map_err(|e| format!("Failed to create mods directory: {}", e))?;
 
-    // Write instance.cfg
+    // Write instance.cfg (strip newlines to prevent INI key injection such as JavaPath)
+    let safe_name = sanitize_cfg_value(&options.name);
+    let safe_version = sanitize_cfg_value(&options.minecraft_version);
     let cfg_content = format!(
         "[General]\n\
          name={}\n\
@@ -886,9 +918,9 @@ pub fn create_instance(
          totalTimePlayed=0\n\
          instanceId={}\n\
          IntendedVersion={}\n",
-        options.name,
+        safe_name,
         uuid::Uuid::new_v4(),
-        options.minecraft_version
+        safe_version
     );
     fs::write(instance_dir.join("instance.cfg"), cfg_content)
         .map_err(|e| format!("Failed to write instance.cfg: {}", e))?;
@@ -1076,7 +1108,7 @@ pub fn update_cfg_key(instance_path: &Path, key: &str, value: &str) -> Result<()
     let mut lines: Vec<String> = content.lines().map(|l| l.to_string()).collect();
     let mut found = false;
     let mut in_general = false;
-    let target = format!("{}={}", key, value);
+    let target = format!("{}={}", sanitize_cfg_value(key), sanitize_cfg_value(value));
 
     for line in lines.iter_mut() {
         let trimmed = line.trim();
@@ -1335,37 +1367,27 @@ pub fn remove_instance_item(
     subfolder: &str,
     filename: &str,
 ) -> Result<(), String> {
-    // Safety check: Prevent parent directory traversal and absolute paths
-    if filename.contains("..") || std::path::Path::new(filename).is_absolute() {
-        return Err(format!(
-            "Safety check failed: Invalid filename '{}'",
-            filename
-        ));
-    }
-    if subfolder.contains("..") || std::path::Path::new(subfolder).is_absolute() {
-        return Err(format!(
-            "Safety check failed: Invalid subfolder '{}'",
-            subfolder
-        ));
-    }
-    if filename.trim().is_empty() {
-        return Err("Safety check failed: Filename cannot be empty".to_string());
-    }
-
     let minecraft_dir = get_minecraft_dir(instance_path);
     if minecraft_dir == instance_path {
         return Err("Could not find minecraft directory".to_string());
     }
-    let target_path = minecraft_dir.join(subfolder).join(filename);
-    if target_path.exists() {
-        if target_path.is_dir() {
-            fs::remove_dir_all(target_path)
-                .map_err(|e| format!("Failed to remove directory: {}", e))
-        } else {
-            fs::remove_file(target_path).map_err(|e| format!("Failed to remove file: {}", e))
+    let sub_dir = crate::backend::core::fs_utils::safe_join_relative(&minecraft_dir, subfolder)?;
+    let target_path = crate::backend::core::fs_utils::safe_join_filename(&sub_dir, filename)?;
+
+    match fs::symlink_metadata(&target_path) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || meta.file_type().is_file() {
+                fs::remove_file(&target_path)
+                    .map_err(|e| format!("Failed to remove file: {}", e))
+            } else if meta.file_type().is_dir() {
+                fs::remove_dir_all(&target_path)
+                    .map_err(|e| format!("Failed to remove directory: {}", e))
+            } else {
+                fs::remove_file(&target_path)
+                    .map_err(|e| format!("Failed to remove item: {}", e))
+            }
         }
-    } else {
-        Err(format!("Item {} not found in {}", filename, subfolder))
+        Err(_) => Err(format!("Item {} not found in {}", filename, subfolder)),
     }
 }
 
@@ -1387,7 +1409,7 @@ pub fn add_instance_item(
             dir
         }
     };
-    let dest_dir = minecraft_dir.join(subfolder);
+    let dest_dir = crate::backend::core::fs_utils::safe_join_relative(&minecraft_dir, subfolder)?;
     if !dest_dir.exists() {
         fs::create_dir_all(&dest_dir)
             .map_err(|e| format!("Failed to create directory {}: {}", subfolder, e))?;
@@ -1438,27 +1460,29 @@ pub fn rename_instance(instance_path: &Path, new_name: &str) -> Result<(), Strin
 
 #[allow(clippy::permissions_set_readonly_false)]
 fn make_writable_recursive(path: &Path) -> std::io::Result<()> {
-    if path.is_dir() {
+    let metadata = fs::symlink_metadata(path)?;
+    if metadata.file_type().is_symlink() {
+        return Ok(());
+    }
+    if metadata.file_type().is_dir() {
         for entry in fs::read_dir(path)? {
             let entry = entry?;
             make_writable_recursive(&entry.path())?;
         }
     }
-    if let Ok(metadata) = fs::metadata(path) {
+    let mut perms = metadata.permissions();
+    if perms.readonly() {
+        perms.set_readonly(false);
+        let _ = fs::set_permissions(path, perms);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
         let mut perms = metadata.permissions();
-        if perms.readonly() {
-            perms.set_readonly(false);
+        let mode = perms.mode();
+        if mode & 0o200 == 0 {
+            perms.set_mode(mode | 0o200);
             let _ = fs::set_permissions(path, perms);
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mut perms = metadata.permissions();
-            let mode = perms.mode();
-            if mode & 0o200 == 0 {
-                perms.set_mode(mode | 0o200);
-                let _ = fs::set_permissions(path, perms);
-            }
         }
     }
     Ok(())
@@ -1554,7 +1578,8 @@ pub fn toggle_mod_enabled(
     }
     let mods_dir = minecraft_dir.join("mods");
 
-    let current_path = mods_dir.join(mod_filename);
+    let current_path =
+        crate::backend::core::fs_utils::safe_join_filename(&mods_dir, mod_filename)?;
     if !current_path.exists() {
         return Err(format!("Mod file {} not found", mod_filename));
     }
@@ -1573,7 +1598,8 @@ pub fn toggle_mod_enabled(
         }
     };
 
-    let new_path = mods_dir.join(&new_filename);
+    let new_path =
+        crate::backend::core::fs_utils::safe_join_filename(&mods_dir, &new_filename)?;
     fs::rename(current_path, new_path).map_err(|e| format!("Failed to rename mod file: {}", e))?;
 
     Ok(new_filename)
@@ -1583,19 +1609,27 @@ pub fn rename_world(instance_path: &Path, folder_name: &str, new_name: &str) -> 
     let minecraft_dir = get_minecraft_dir(instance_path);
 
     let worlds_dir = minecraft_dir.join("saves");
-    let world_path = worlds_dir.join(folder_name);
+    let world_path =
+        crate::backend::core::fs_utils::safe_join_filename(&worlds_dir, folder_name)?;
     let level_dat_path = world_path.join("level.dat");
 
     if !level_dat_path.exists() {
         return Err("World level.dat not found".to_string());
     }
 
-    // Load, modify, and save level.dat
+    // Load, modify, and save level.dat (bounded to 16 MiB)
+    const MAX_LEVEL_DAT_BYTES: u64 = 16 * 1024 * 1024;
     let file = fs::File::open(&level_dat_path).map_err(|e| e.to_string())?;
-    let mut decoder = flate2::read::GzDecoder::new(file);
+    let decoder = flate2::read::GzDecoder::new(file);
     let mut bytes = Vec::new();
     use std::io::Read;
-    decoder.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    decoder
+        .take(MAX_LEVEL_DAT_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_LEVEL_DAT_BYTES {
+        return Err("level.dat exceeds maximum allowed size".to_string());
+    }
 
     let mut value: fastnbt::Value = fastnbt::from_bytes(&bytes).map_err(|e| e.to_string())?;
 

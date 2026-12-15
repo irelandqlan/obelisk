@@ -176,7 +176,7 @@ pub fn verify_account_online(account: &Account) -> AccountStatus {
                 Ok(_profile) => {
                     // Token works, check expiry for more detail
                     let now = now_secs();
-                    if account.token_expiry > 0 && account.token_expiry - now < 3600 {
+                    if account.token_expiry > 0 && account.token_expiry.saturating_sub(now) < 3600 {
                         AccountStatus::ExpiringSoon
                     } else {
                         AccountStatus::Valid
@@ -205,10 +205,14 @@ pub fn refresh_single_account(account: &Account, client_id: &str) -> Result<Acco
 }
 
 pub fn refresh_all_accounts(config: &mut Config) -> Result<(), String> {
-    let client_id = config
+    let Some(client_id) = config
         .microsoft_client_id
         .as_deref()
-        .unwrap_or("00000000402b5328");
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        return Err("Microsoft Client ID is not configured.".to_string());
+    };
     let mut updated_accounts = Vec::new();
     let mut some_failed = false;
 
@@ -219,8 +223,8 @@ pub fn refresh_all_accounts(config: &mut Config) -> Result<(), String> {
             }
             AccountType::Microsoft => match refresh_auth(client_id, &account.refresh_token) {
                 Ok(new_acc) => updated_accounts.push(new_acc),
-                Err(e) => {
-                    println!("Failed to refresh account {}: {}", account.username, e);
+                Err(_) => {
+                    eprintln!("Failed to refresh Microsoft account {}", account.uuid);
                     updated_accounts.push(account.clone());
                     some_failed = true;
                 }

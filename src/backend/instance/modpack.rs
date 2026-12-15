@@ -319,14 +319,23 @@ pub(crate) fn install_mrpack(
     item_callback("Modpack Archive".to_string(), crate::backend::download::manager::TaskItemStatus::Pending, crate::backend::download::manager::DownloadedItemType::MinecraftComponent);
     progress_callback("Connecting to download modpack archive...".to_string(), 0.05);
 
-    // Create a temporary path in instances_path
-    let temp_dir = instances_path.join(".tmp_modpack_install");
+    // Create a unique temporary directory in instances_path
+    let temp_dir = instances_path.join(format!(
+        ".tmp_modpack_install_{}",
+        uuid::Uuid::new_v4().simple()
+    ));
     fs::create_dir_all(&temp_dir).map_err(|e| {
         let err_msg = format!("Failed to create temporary directory: {}", e);
         item_callback("Modpack Archive".to_string(), crate::backend::download::manager::TaskItemStatus::Failed(err_msg.clone()), crate::backend::download::manager::DownloadedItemType::MinecraftComponent);
         err_msg
     })?;
     let temp_file_path = temp_dir.join("pack.mrpack");
+
+    validate_mrpack_download_url(download_url).map_err(|e| {
+        let _ = fs::remove_dir_all(&temp_dir);
+        item_callback("Modpack Archive".to_string(), crate::backend::download::manager::TaskItemStatus::Failed(e.clone()), crate::backend::download::manager::DownloadedItemType::MinecraftComponent);
+        e
+    })?;
 
     // Download the mrpack zip to the temporary file
     let mut response = match HTTP_CLIENT.get(download_url).send() {
@@ -410,8 +419,10 @@ fn install_mrpack_archive_internal(
     let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
 
     let index: MrpackIndex = {
-        let mut index_file = archive.by_name("modrinth.index.json").map_err(|_| "Could not find modrinth.index.json in modpack".to_string())?;
-        serde_json::from_reader(&mut index_file).map_err(|e| format!("Failed to parse modrinth.index.json: {}", e))?
+        use std::io::Read;
+        let index_file = archive.by_name("modrinth.index.json").map_err(|_| "Could not find modrinth.index.json in modpack".to_string())?;
+        let limited = index_file.take(10 * 1024 * 1024);
+        serde_json::from_reader(limited).map_err(|e| format!("Failed to parse modrinth.index.json: {}", e))?
     };
 
     if index.format_version != 1 {
@@ -466,34 +477,40 @@ fn install_mrpack_archive_internal(
     item_callback("Extract Overrides".to_string(), crate::backend::download::manager::TaskItemStatus::Pending, crate::backend::download::manager::DownloadedItemType::MinecraftComponent);
     progress_callback("Extracting overrides...".to_string(), 0.25);
 
-    // Copy overrides
-    let zip_len = archive.len();
-    for i in 0..zip_len {
-        let mut file = archive.by_index(i).map_err(|e| e.to_string())?;
-        let filename = file.name().to_string();
-        if filename.starts_with("overrides/") && !filename.ends_with('/') {
-            let rel_path = &filename["overrides/".len()..];
-            let dest_path = minecraft_dir.join(rel_path);
-            if let Some(parent) = dest_path.parent() {
-                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-            }
-            let mut dest_file = fs::File::create(&dest_path).map_err(|e| e.to_string())?;
-            std::io::copy(&mut file, &mut dest_file).map_err(|e| e.to_string())?;
-        }
-    }
+    // Extract overrides/ and client-overrides/ safely (no Zip Slip, no symlinks, bounded size)
+    const MAX_OVERRIDE_FILE_BYTES: u64 = 256 * 1024 * 1024;
+    const MAX_OVERRIDE_TOTAL_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+    let mut total_extracted: u64 = 0;
 
-    // Copy client-overrides
-    for i in 0..zip_len {
-        let mut file = archive.by_index(i).map_err(|e| e.to_string())?;
-        let filename = file.name().to_string();
-        if filename.starts_with("client-overrides/") && !filename.ends_with('/') {
-            let rel_path = &filename["client-overrides/".len()..];
-            let dest_path = minecraft_dir.join(rel_path);
+    let zip_len = archive.len();
+    for prefix in ["overrides", "client-overrides"] {
+        for i in 0..zip_len {
+            let mut file = archive.by_index(i).map_err(|e| e.to_string())?;
+            if file.is_dir() || file.is_symlink() {
+                continue;
+            }
+            let Some(enclosed) = file.enclosed_name() else {
+                return Err(format!("Unsafe archive entry path: {:?}", file.name()));
+            };
+            let Ok(stripped) = enclosed.strip_prefix(prefix) else {
+                continue;
+            };
+            let rel_str = stripped
+                .to_str()
+                .ok_or_else(|| format!("Non-UTF-8 override path: {:?}", stripped))?;
+            let dest_path =
+                crate::backend::core::fs_utils::safe_join_relative(&minecraft_dir, rel_str)?;
+
             if let Some(parent) = dest_path.parent() {
                 fs::create_dir_all(parent).map_err(|e| e.to_string())?;
             }
+            let remaining = MAX_OVERRIDE_TOTAL_BYTES.saturating_sub(total_extracted);
+            let limit = MAX_OVERRIDE_FILE_BYTES.min(remaining);
             let mut dest_file = fs::File::create(&dest_path).map_err(|e| e.to_string())?;
-            std::io::copy(&mut file, &mut dest_file).map_err(|e| e.to_string())?;
+            let written =
+                crate::backend::core::fs_utils::copy_bounded(&mut file, &mut dest_file, limit)
+                    .map_err(|e| format!("Failed to extract override '{}': {}", rel_str, e))?;
+            total_extracted = total_extracted.saturating_add(written);
         }
     }
 
@@ -522,21 +539,65 @@ fn install_mrpack_archive_internal(
             }
         };
 
-        let filename = Path::new(&file_entry.path).file_name().and_then(|n| n.to_str()).unwrap_or("file").to_string();
-        let dest_path = minecraft_dir.join(&file_entry.path);
+        let dest_path = match crate::backend::core::fs_utils::safe_join_relative(
+            &minecraft_dir,
+            &file_entry.path,
+        ) {
+            Ok(p) => p,
+            Err(err_msg) => {
+                download_errors.lock().unwrap().push(err_msg);
+                return;
+            }
+        };
+        let filename = dest_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("file")
+            .to_string();
 
-        // Skip already-downloaded files for retry efficiency
+        if let Err(err_msg) = validate_mrpack_download_url(file_url) {
+            item_callback(filename.clone(), crate::backend::download::manager::TaskItemStatus::Failed(err_msg.clone()), crate::backend::download::manager::DownloadedItemType::Mod);
+            download_errors.lock().unwrap().push(format!("{}: {}", filename, err_msg));
+            return;
+        }
+
+        let expected_sha512 = file_entry
+            .hashes
+            .as_ref()
+            .and_then(|h| h.get("sha512"))
+            .cloned();
+        let expected_sha1 = file_entry
+            .hashes
+            .as_ref()
+            .and_then(|h| h.get("sha1"))
+            .cloned();
+        if expected_sha512.is_none() && expected_sha1.is_none() {
+            let err_msg = format!("Missing cryptographic hash for {}", filename);
+            item_callback(filename.clone(), crate::backend::download::manager::TaskItemStatus::Failed(err_msg.clone()), crate::backend::download::manager::DownloadedItemType::Mod);
+            download_errors.lock().unwrap().push(err_msg);
+            return;
+        }
+
+        // Skip already-downloaded files only if size AND hash match
         let mut needs_download = !dest_path.exists();
         if !needs_download {
-            if let Ok(meta) = dest_path.metadata() {
-                if let Some(expected_size) = file_entry.file_size {
-                    if meta.len() != expected_size {
-                        needs_download = true;
-                    }
-                } else if meta.len() == 0 {
-                    needs_download = true;
-                }
+            let size_ok = match (file_entry.file_size, dest_path.metadata()) {
+                (Some(expected), Ok(meta)) => meta.len() == expected,
+                (None, Ok(meta)) => meta.len() > 0,
+                _ => false,
+            };
+            let hash_ok = if !size_ok {
+                false
+            } else if let Some(ref sha512) = expected_sha512 {
+                crate::backend::core::fs_utils::verify_sha512_file(&dest_path, sha512)
+                    .unwrap_or(false)
+            } else if let Some(ref sha1) = expected_sha1 {
+                crate::backend::core::fs_utils::verify_sha1_file(&dest_path, sha1)
+                    .unwrap_or(false)
             } else {
+                false
+            };
+            if !hash_ok {
                 needs_download = true;
             }
         }
@@ -560,36 +621,52 @@ fn install_mrpack_archive_internal(
             }
         }
 
+        let part_path = dest_path.with_extension(format!(
+            "part.{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+
         match HTTP_CLIENT.get(file_url).send() {
             Ok(mut res) => {
                 if res.status().is_success() {
-                    match fs::File::create(&dest_path) {
+                    match fs::File::create(&part_path) {
                         Ok(mut out) => {
                             if let Err(e) = std::io::copy(&mut res, &mut out) {
+                                let _ = fs::remove_file(&part_path);
                                 let err_msg = format!("Failed to write file: {}", e);
                                 item_callback(filename.clone(), crate::backend::download::manager::TaskItemStatus::Failed(err_msg.clone()), crate::backend::download::manager::DownloadedItemType::Mod);
                                 download_errors.lock().unwrap().push(format!("{}: {}", filename, err_msg));
                                 return;
-                            } else {
-                                // Validate SHA1 if provided
-                                if let Some(ref hashes) = file_entry.hashes {
-                                    if let Some(expected_sha1) = hashes.get("sha1") {
-                                        if let Ok(bytes) = fs::read(&dest_path) {
-                                            use sha1::Digest;
-                                            let mut hasher = sha1::Sha1::new();
-                                            hasher.update(&bytes);
-                                            let actual_sha1 = hex::encode(hasher.finalize());
-                                            if !actual_sha1.eq_ignore_ascii_case(expected_sha1) {
-                                                let err_msg = format!("SHA1 hash mismatch for {}", filename);
-                                                item_callback(filename.clone(), crate::backend::download::manager::TaskItemStatus::Failed(err_msg.clone()), crate::backend::download::manager::DownloadedItemType::Mod);
-                                                download_errors.lock().unwrap().push(err_msg);
-                                                return;
-                                            }
-                                        }
-                                    }
-                                }
-                                item_callback(filename.clone(), crate::backend::download::manager::TaskItemStatus::Success, crate::backend::download::manager::DownloadedItemType::Mod);
                             }
+                            drop(out);
+
+                            let hash_ok = if let Some(ref sha512) = expected_sha512 {
+                                crate::backend::core::fs_utils::verify_sha512_file(&part_path, sha512)
+                                    .unwrap_or(false)
+                            } else if let Some(ref sha1) = expected_sha1 {
+                                crate::backend::core::fs_utils::verify_sha1_file(&part_path, sha1)
+                                    .unwrap_or(false)
+                            } else {
+                                false
+                            };
+
+                            if !hash_ok {
+                                let _ = fs::remove_file(&part_path);
+                                let err_msg = format!("Checksum mismatch for {}", filename);
+                                item_callback(filename.clone(), crate::backend::download::manager::TaskItemStatus::Failed(err_msg.clone()), crate::backend::download::manager::DownloadedItemType::Mod);
+                                download_errors.lock().unwrap().push(err_msg);
+                                return;
+                            }
+
+                            if let Err(e) = fs::rename(&part_path, &dest_path) {
+                                let _ = fs::remove_file(&part_path);
+                                let err_msg = format!("Failed to finalize file: {}", e);
+                                item_callback(filename.clone(), crate::backend::download::manager::TaskItemStatus::Failed(err_msg.clone()), crate::backend::download::manager::DownloadedItemType::Mod);
+                                download_errors.lock().unwrap().push(format!("{}: {}", filename, err_msg));
+                                return;
+                            }
+
+                            item_callback(filename.clone(), crate::backend::download::manager::TaskItemStatus::Success, crate::backend::download::manager::DownloadedItemType::Mod);
                         }
                         Err(e) => {
                             let err_msg = format!("Failed to create file: {}", e);
@@ -628,9 +705,50 @@ fn install_mrpack_archive_internal(
     Ok(instance_dir)
 }
 
+const ALLOWED_MRPACK_HOSTS: &[&str] = &[
+    "cdn.modrinth.com",
+    "github.com",
+    "raw.githubusercontent.com",
+    "objects.githubusercontent.com",
+    "gitlab.com",
+    "mediafilez.forgecdn.net",
+    "edge.forgecdn.net",
+];
+
+fn validate_mrpack_download_url(raw: &str) -> Result<(), String> {
+    let parsed = reqwest::Url::parse(raw)
+        .map_err(|e| format!("Invalid modpack download URL '{}': {}", raw, e))?;
+    if parsed.scheme() != "https" {
+        return Err(format!(
+            "Disallowed URL scheme '{}' in modpack download URL (HTTPS required)",
+            parsed.scheme()
+        ));
+    }
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| "Modpack download URL missing host".to_string())?
+        .to_ascii_lowercase();
+    if !ALLOWED_MRPACK_HOSTS.iter().any(|allowed| host == *allowed) {
+        return Err(format!(
+            "Disallowed host '{}' in modpack download URL",
+            host
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_validate_mrpack_download_url() {
+        assert!(validate_mrpack_download_url("https://cdn.modrinth.com/data/abc/mod.jar").is_ok());
+        assert!(validate_mrpack_download_url("http://cdn.modrinth.com/data/abc/mod.jar").is_err());
+        assert!(validate_mrpack_download_url("https://127.0.0.1/evil.jar").is_err());
+        assert!(validate_mrpack_download_url("file:///etc/passwd").is_err());
+        assert!(validate_mrpack_download_url("https://evil.example.com/mod.jar").is_err());
+    }
 
     #[test]
     fn test_mrpack_index_deserialization() {

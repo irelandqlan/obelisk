@@ -2156,12 +2156,15 @@ fn process_html_tag_action(tag: &str) -> TagAction {
                 let rest_after_quote = &rest[1..];
                 if let Some(end_quote_idx) = rest_after_quote.find(quote_char) {
                     let url = &rest_after_quote[..end_quote_idx];
-                    let escaped_url = glib::markup_escape_text(url).to_string();
-                    return TagAction::Open(format!("a href=\"{}\"", escaped_url));
+                    if crate::frontend::utils::file::is_safe_http_url(url) {
+                        let escaped_url = glib::markup_escape_text(url).to_string();
+                        return TagAction::Open(format!("a href=\"{}\"", escaped_url));
+                    }
+                    return TagAction::None;
                 }
             }
         }
-        return TagAction::Open("a".to_string());
+        return TagAction::None;
     }
     if trimmed.starts_with("/a") {
         return TagAction::Close("a".to_string());
@@ -2361,9 +2364,14 @@ fn parse_inline(text: &str, balancer: &mut TagBalancer) -> String {
                     let url: String = chars[j + 2..k].iter().collect();
                     let alt_text = if alt.is_empty() { "Image" } else { &alt };
 
-                    result.push_str(&balancer.open(&format!("a href=\"{}\"", url)));
-                    result.push_str(&format!("🖼️ {}", alt_text));
-                    result.push_str(&balancer.close("a"));
+                    if crate::frontend::utils::file::is_safe_http_url(&url) {
+                        let escaped_url = glib::markup_escape_text(&url);
+                        result.push_str(&balancer.open(&format!("a href=\"{}\"", escaped_url)));
+                        result.push_str(&format!("🖼️ {}", alt_text));
+                        result.push_str(&balancer.close("a"));
+                    } else {
+                        result.push_str(&format!("🖼️ {}", alt_text));
+                    }
 
                     i = k + 1;
                     continue;
@@ -2394,9 +2402,14 @@ fn parse_inline(text: &str, balancer: &mut TagBalancer) -> String {
                     let text: String = chars[i + 1..j].iter().collect();
                     let url: String = chars[j + 2..k].iter().collect();
 
-                    result.push_str(&balancer.open(&format!("a href=\"{}\"", url)));
-                    result.push_str(&parse_inline(&text, balancer));
-                    result.push_str(&balancer.close("a"));
+                    if crate::frontend::utils::file::is_safe_http_url(&url) {
+                        let escaped_url = glib::markup_escape_text(&url);
+                        result.push_str(&balancer.open(&format!("a href=\"{}\"", escaped_url)));
+                        result.push_str(&parse_inline(&text, balancer));
+                        result.push_str(&balancer.close("a"));
+                    } else {
+                        result.push_str(&parse_inline(&text, balancer));
+                    }
 
                     i = k + 1;
                     continue;

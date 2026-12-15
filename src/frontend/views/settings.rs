@@ -34,6 +34,7 @@ impl FactoryComponent for JavaRow {
 
     view! {
         adw::ActionRow {
+            set_use_markup: false,
             set_title: &self.name,
             set_subtitle: &format!("Version: {} - {}", self.version, self.path.display()),
 

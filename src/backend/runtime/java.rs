@@ -51,17 +51,16 @@ pub fn find_java_versions(launcher_java_dir: Option<&Path>) -> Vec<JavaInstance>
     if let Some(java_dir) = launcher_java_dir {
         if let Ok(entries) = fs::read_dir(java_dir) {
             for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_dir() {
+                let Ok(ft) = entry.file_type() else {
+                    continue;
+                };
+                if ft.is_dir() {
+                    let path = entry.path();
                     let java_bin = path.join("bin/java");
                     if java_bin.exists() {
                         if let Some(mut instance) = probe_java(&java_bin) {
                             instance.source = JavaSource::Launcher;
                             versions.push(instance);
-                        } else {
-                            // The installation folder has a bin/java, but it is unexecutable (e.g. wrong dynamic linker/libc type)
-                            // or corrupt. Let's delete it so it can heal.
-                            let _ = fs::remove_dir_all(&path);
                         }
                     }
                 }
@@ -93,17 +92,15 @@ pub fn find_java_versions(launcher_java_dir: Option<&Path>) -> Vec<JavaInstance>
         }
     }
 
-    // 3. Scan Flatpak OpenJDK extensions inside the sandbox & host Flatpak runtimes
+    // 3. Scan Flatpak OpenJDK extensions inside the sandbox & current user's Flatpak runtimes
     scan_flatpak_dir(Path::new("/usr/lib/sdk"), &mut versions);
     scan_flatpak_dir(Path::new("/var/lib/flatpak/runtime"), &mut versions);
-    if let Ok(entries) = fs::read_dir("/home") {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                let user_flatpak = path.join(".local/share/flatpak/runtime");
-                scan_flatpak_dir(&user_flatpak, &mut versions);
-            }
-        }
+    let current_home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .or_else(|| directories::BaseDirs::new().map(|d| d.home_dir().to_path_buf()));
+    if let Some(home) = current_home {
+        let user_flatpak = home.join(".local/share/flatpak/runtime");
+        scan_flatpak_dir(&user_flatpak, &mut versions);
     }
 
     // 4. Check "java" in PATH
