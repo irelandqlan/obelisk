@@ -532,14 +532,18 @@ impl Component for AccountView {
                 let sender_out = sender.output_sender().clone();
                 let sender_in = sender.input_sender().clone();
                 crate::backend::core::tasks::spawn_io(move || {
-                    let client_id = config_clone
+                    if let Some(client_id) = config_clone
                         .microsoft_client_id
-                        .clone()
-                        .unwrap_or_else(|| "00000000402b5328".to_string());
-                    if let Some(acct) = config_clone.accounts.iter().find(|a| a.uuid == uuid) {
-                        if let Ok(refreshed) = crate::backend::auth::account::refresh_single_account(acct, &client_id) {
-                            crate::backend::auth::account::add_account(&mut config_clone, refreshed);
-                            let _ = sender_out.send(AppMsg::RefreshAccountsAll(config_clone));
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string)
+                    {
+                        if let Some(acct) = config_clone.accounts.iter().find(|a| a.uuid == uuid) {
+                            if let Ok(refreshed) = crate::backend::auth::account::refresh_single_account(acct, &client_id) {
+                                crate::backend::auth::account::add_account(&mut config_clone, refreshed);
+                                let _ = sender_out.send(AppMsg::RefreshAccountsAll(config_clone));
+                            }
                         }
                     }
                     let _ = sender_in.send(AccountInput::ResetRefreshing);

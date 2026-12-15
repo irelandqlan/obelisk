@@ -11,6 +11,9 @@
       It allows you to manage multiple instances, install mod loaders, and track your playtime.
       Compatible with PolyMC, Prism Launcher, and MultiMC formats.
     </p>
+    <p>
+      NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
+    </p>
   </description>
   <developer id="io.github.irelandqlan">
     <name>irelandqlan</name>
