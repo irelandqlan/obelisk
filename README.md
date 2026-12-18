@@ -28,8 +28,10 @@
 
 <br>
 
-> [!CAUTION]
-> Used Google Antigravity throughout the development process. I tried my best to make this one "better" from my own personal perspective, but obviously if it's a dealbreaker, don't install it. 
+> [!NOTE]
+> Obelisk is an unofficial, independent third-party launcher.
+> 
+> NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
 
 > [!WARNING]
 > From personal experience, it's stable enough to use regularly, but as always, it's in development. So there's a risk of data loss, etc. Be careful!
@@ -90,4 +92,5 @@ See [INSTALL.md](docs/INSTALL.md) for dependencies and instructions on building 
 - **License:** Obelisk is licensed under the [GNU General Public License v3.0](LICENSE).
 - **Contributing:** Interested in helping out? Check out [CONTRIBUTING.md](CONTRIBUTING.md).
 
-> **Disclaimer:** Obelisk is an unofficial, independent third-party launcher. NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
+## AI
+Obviously AI was used in the development of this project, as visible throughout the code. This was mainly just in the name of efficiency (it writes a million times faster than I could ever, even though I can write Rust). So if this is a dealbreaker, just avoid using this project. I do go through and regularly security audit the app, so you shouldn't have to worry about losing your account or data, but feel free to read through the code and come to your own conclusions about its security.
