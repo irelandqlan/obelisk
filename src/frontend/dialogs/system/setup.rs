@@ -14,14 +14,10 @@ pub struct SetupDialog {
     config: Config,
     current_step: usize,
 
-    // Step 2: Client ID
-    client_id_input: String,
-    client_id_changed: bool,
-
-    // Step 3: Offline account username input
+    // Step 2: Offline account username input
     offline_username: String,
 
-    // Step 4: Java installation & verification
+    // Step 3: Java installation & verification
     java_versions: Vec<JavaInstance>,
     loading_java: bool,
     all_packages: Vec<JavaPackage>,
@@ -44,15 +40,12 @@ pub enum SetupInput {
     // Step 1: Instances Path
     SetInstancesPath(PathBuf),
 
-    // Step 2: Client ID
-    SetClientId(String),
-
-    // Step 3: Account
+    // Step 2: Account
     SetOfflineUsername(String),
     AddOfflineAccount,
     StartMicrosoftLogin,
 
-    // Step 4: Java management
+    // Step 3: Java management
     RefreshJava,
     SetJavaVersions(Vec<JavaInstance>),
     PackagesLoaded(Result<Vec<JavaPackage>, String>),
@@ -73,15 +66,9 @@ impl SetupDialog {
         match step {
             0 => true, // Welcome is always complete
             1 => self.config.instances_path.is_some(),
-            2 => self
-                .config
-                .microsoft_client_id
-                .as_ref()
-                .map(|s| !s.trim().is_empty())
-                .unwrap_or(false),
-            3 => !self.config.accounts.is_empty(),
-            4 => !self.java_versions.is_empty(), // Javas verified if at least one version exists
-            5 => true,                           // Finish page is always complete
+            2 => !self.config.accounts.is_empty(),
+            3 => !self.java_versions.is_empty(), // Javas verified if at least one version exists
+            4 => true,                           // Finish page is always complete
             _ => false,
         }
     }
@@ -200,15 +187,14 @@ impl SimpleComponent for SetupDialog {
                     #[wrap(Some)]
                     set_title_widget = &adw::WindowTitle {
                         #[watch]
-                        set_title: &format!("Obelisk Setup • Step {} of 5", model.current_step),
+                        set_title: &format!("Obelisk Setup • Step {} of 4", model.current_step),
                         #[watch]
                         set_subtitle: match model.current_step {
                             0 => "Welcome",
                             1 => "Instances Folder",
-                            2 => "Azure Client ID",
-                            3 => "Account Configuration",
-                            4 => "Java Dependencies",
-                            5 => "Finish",
+                            2 => "Account Configuration",
+                            3 => "Java Dependencies",
+                            4 => "Finish",
                             _ => "",
                         },
                     },
@@ -228,7 +214,7 @@ impl SimpleComponent for SetupDialog {
                         set_css_classes: &["pill"],
                         set_icon_name: "go-previous-symbolic",
                         #[watch]
-                        set_visible: model.current_step > 0 && model.current_step < 5,
+                        set_visible: model.current_step > 0 && model.current_step < 4,
                         #[watch]
                         set_sensitive: model.installing_version.is_none(),
                         set_tooltip_text: Some("Go back to the previous setup step"),
@@ -251,7 +237,7 @@ impl SimpleComponent for SetupDialog {
                         }
                     },
 
-                    // Case B: Continue button (Always visible on steps 0-1, or when steps 2-4 are completed)
+                    // Case B: Continue button (Always visible on steps 0-1, or when steps 2-3 are completed)
                     gtk::Button {
                         #[watch]
                         set_label: if model.current_step == 0 {
@@ -263,7 +249,7 @@ impl SimpleComponent for SetupDialog {
                         },
                         set_css_classes: &["suggested-action", "pill"],
                         #[watch]
-                        set_visible: model.current_step < 5 && (model.current_step <= 1 || model.is_step_completed(model.current_step)),
+                        set_visible: model.current_step < 4 && (model.current_step <= 1 || model.is_step_completed(model.current_step)),
                         #[watch]
                         set_sensitive: model.installing_version.is_none(),
                         #[watch]
@@ -279,12 +265,12 @@ impl SimpleComponent for SetupDialog {
                         }
                     },
 
-                    // Case C: Finish Setup button (Visible on completed step 5)
+                    // Case C: Finish Setup button (Visible on completed step 4)
                     gtk::Button {
                         set_label: "Finish Setup",
                         set_css_classes: &["suggested-action", "pill"],
                         #[watch]
-                        set_visible: model.current_step == 5,
+                        set_visible: model.current_step == 4,
                         set_tooltip_text: Some("Save setup walkthrough state and open the launcher"),
                         connect_clicked[root, sender] => move |_| {
                             sender.input(SetupInput::Close);
@@ -292,12 +278,12 @@ impl SimpleComponent for SetupDialog {
                         }
                     },
 
-                    // Case D: Skip Step button (Visible on optional steps 2-4 when NOT completed)
+                    // Case D: Skip Step button (Visible on optional steps 2-3 when NOT completed)
                     gtk::Button {
                         set_label: "Skip Step",
                         set_css_classes: &["pill"],
                         #[watch]
-                        set_visible: model.current_step > 1 && model.current_step < 5 && !model.is_step_completed(model.current_step),
+                        set_visible: model.current_step > 1 && model.current_step < 4 && !model.is_step_completed(model.current_step),
                         #[watch]
                         set_sensitive: model.installing_version.is_none(),
                         set_tooltip_text: Some("Skip this step and proceed to the next section"),
@@ -486,74 +472,8 @@ impl SimpleComponent for SetupDialog {
                         }
                     },
 
-                    // ── STEP 2: Microsoft Client ID ───────────────────────────
+                    // ── STEP 2: Minecraft Account ─────────────────────────────
                     add_named[Some("step2")] = &gtk::Box {
-                        set_orientation: gtk::Orientation::Vertical,
-                        set_spacing: 16,
-                        set_valign: gtk::Align::Center,
-
-                        // Compact Custom Header Box
-                        gtk::Box {
-                            set_orientation: gtk::Orientation::Vertical,
-                            set_spacing: 8,
-                            set_halign: gtk::Align::Center,
-
-                            gtk::Image {
-                                set_icon_name: Some("preferences-other-symbolic"),
-                                set_pixel_size: 48,
-                                set_css_classes: &["accent"],
-                            },
-
-                            gtk::Label {
-                                set_markup: "<span size='large' weight='bold'>Azure Client ID</span>",
-                                set_halign: gtk::Align::Center,
-                            },
-
-                            gtk::Label {
-                                set_label: "Obelisk uses Microsoft OAuth to sign in to Minecraft. Enter a Minecraft-approved Azure Application Client ID to enable Microsoft login.",
-                                set_wrap: true,
-                                set_justify: gtk::Justification::Center,
-                                set_max_width_chars: 50,
-                                set_css_classes: &["dim-label"],
-                            }
-                        },
-
-                        gtk::ListBox {
-                            set_css_classes: &["boxed-list"],
-                            set_selection_mode: gtk::SelectionMode::None,
-
-                            adw::EntryRow {
-                                set_title: "Client ID",
-                                set_show_apply_button: true,
-                                #[track = "model.client_id_changed"]
-                                set_text: &model.client_id_input,
-                                connect_apply[sender] => move |entry| {
-                                    sender.input(SetupInput::SetClientId(entry.text().to_string()));
-                                }
-                            }
-                        },
-
-                        gtk::Box {
-                            set_orientation: gtk::Orientation::Vertical,
-                            set_spacing: 8,
-                            set_margin_start: 8,
-                            set_margin_end: 8,
-
-                            gtk::Label {
-                                set_markup: "<span size='small' weight='semibold'>About Microsoft Client IDs</span>",
-                                set_halign: gtk::Align::Start,
-                            },
-                            gtk::Label {
-                                set_markup: "Microsoft authentication requires a Client ID approved for Minecraft Services (Xbox Live) access. Obelisk does not bundle a built-in key yet, so you must provide an approved Azure Client ID to sign in. Newly created Azure App Registrations require approval from Mojang before they can authenticate with Minecraft.",
-                                set_wrap: true,
-                                set_max_width_chars: 60,
-                                set_css_classes: &["dim-label"],
-                            }
-                        }
-                    },
-
-                    // ── STEP 3: Minecraft Account ─────────────────────────────
-                    add_named[Some("step3")] = &gtk::Box {
                         set_orientation: gtk::Orientation::Vertical,
                         set_spacing: 16,
                         set_valign: gtk::Align::Center,
@@ -614,8 +534,6 @@ impl SimpleComponent for SetupDialog {
                                 set_label: "Sign in with Microsoft",
                                 set_css_classes: &["suggested-action", "pill"],
                                 set_icon_name: "web-browser-symbolic",
-                                #[watch]
-                                set_sensitive: model.config.microsoft_client_id.is_some() && !model.config.microsoft_client_id.as_ref().unwrap().trim().is_empty(),
                                 set_tooltip_text: Some("Sign in with your official Microsoft/Minecraft account"),
                                 connect_clicked => SetupInput::StartMicrosoftLogin,
                             },
@@ -668,18 +586,10 @@ impl SimpleComponent for SetupDialog {
                                 }
                             }
                         },
-
-                        gtk::Label {
-                            set_label: "Requirement: Microsoft accounts require you to set a Client ID in Step 2.",
-                            #[watch]
-                            set_visible: model.config.microsoft_client_id.is_none() || model.config.microsoft_client_id.as_ref().unwrap().trim().is_empty(),
-                            set_css_classes: &["dim-label", "error"],
-                            set_justify: gtk::Justification::Center,
-                        }
                     },
 
-                    // ── STEP 4: Java Runtime Environment ──────────────────────
-                    add_named[Some("step4")] = &gtk::Box {
+                    // ── STEP 3: Java Runtime Environment ──────────────────────
+                    add_named[Some("step3")] = &gtk::Box {
                         set_orientation: gtk::Orientation::Vertical,
                         set_spacing: 12,
                         set_valign: gtk::Align::Center,
@@ -899,8 +809,8 @@ impl SimpleComponent for SetupDialog {
                         }
                     },
 
-                    // ── STEP 5: Finished ──────────────────────────────────────
-                    add_named[Some("step5")] = &gtk::Box {
+                    // ── STEP 4: Finished ──────────────────────────────────────
+                    add_named[Some("step4")] = &gtk::Box {
                         set_orientation: gtk::Orientation::Vertical,
                         set_spacing: 24,
                         set_valign: gtk::Align::Center,
@@ -931,7 +841,6 @@ impl SimpleComponent for SetupDialog {
                         2 => "step2",
                         3 => "step3",
                         4 => "step4",
-                        5 => "step5",
                         _ => "step0",
                     }
                 }
@@ -944,14 +853,10 @@ impl SimpleComponent for SetupDialog {
         root: Self::Root,
         sender: ComponentSender<Self>,
     ) -> ComponentParts<Self> {
-        let client_id = config.microsoft_client_id.clone().unwrap_or_default();
-
         let model = SetupDialog {
             visible: false,
             config,
             current_step: 0,
-            client_id_input: client_id,
-            client_id_changed: true,
             offline_username: String::new(),
             java_versions: Vec::new(),
             loading_java: false,
@@ -969,7 +874,6 @@ impl SimpleComponent for SetupDialog {
     }
 
     fn update(&mut self, msg: Self::Input, sender: ComponentSender<Self>) {
-        self.client_id_changed = false;
         match msg {
             SetupInput::Open => {
                 self.visible = true;
@@ -1001,14 +905,9 @@ impl SimpleComponent for SetupDialog {
             }
             SetupInput::UpdateConfig(config) => {
                 self.config = config;
-                let new_id = self.config.microsoft_client_id.clone().unwrap_or_default();
-                if self.client_id_input != new_id {
-                    self.client_id_input = new_id;
-                    self.client_id_changed = true;
-                }
             }
             SetupInput::SetStep(step) => {
-                if step <= 5 {
+                if step <= 4 {
                     self.current_step = step;
                 }
             }
@@ -1019,7 +918,7 @@ impl SimpleComponent for SetupDialog {
                     let _ = self.config.save();
                     sender.input(SetupInput::RefreshJava);
                 }
-                if self.current_step < 5 {
+                if self.current_step < 4 {
                     self.current_step += 1;
                 }
             }
@@ -1032,23 +931,6 @@ impl SimpleComponent for SetupDialog {
                 self.config.instances_path = Some(path);
                 let _ = self.config.save();
                 sender.input(SetupInput::RefreshJava); // Refresh Java as path is now set
-            }
-            SetupInput::SetClientId(id) => {
-                self.client_id_input = id.clone();
-                let cleaned = id.trim().to_string();
-                let new_val = if cleaned.is_empty() {
-                    None
-                } else {
-                    Some(cleaned)
-                };
-
-                if self.config.microsoft_client_id != new_val {
-                    self.config.microsoft_client_id = new_val;
-                    let _ = self.config.save();
-                    sender
-                        .output(SetupOutput::ConfigUpdated(Box::new(self.config.clone())))
-                        .ok();
-                }
             }
             SetupInput::SetOfflineUsername(name) => {
                 self.offline_username = name;

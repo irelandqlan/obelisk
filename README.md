@@ -57,7 +57,6 @@ It uses the same instance layout (`mmc-pack.json`) as Prism Launcher and MultiMC
 ## Known Limitations and TODOs
 
 - **No CurseForge**: You just get Modrinth for downloading/updating mods etc. CurseForge maybe in the future?
-- **Client ID Requirement**: Microsoft login currently requires providing your own Azure Client ID during initial setup.
 - **Flatpak File Permissions**: If your instances are on some other drive, you might need to give extra permissions (via Flatseal or whatever method you prefer)
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) and [GitHub Milestones](https://github.com/irelandqlan/obelisk/milestones) for what's planned next.

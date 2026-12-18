@@ -4,6 +4,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+pub const DEFAULT_MICROSOFT_CLIENT_ID: &str = "95fdde67-8a9d-44ad-a1b3-a9f8ab2fb3b2";
+
 static SANDBOX_ROOT: OnceLock<PathBuf> = OnceLock::new();
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -89,6 +91,16 @@ pub fn is_portal_path(path: &Path) -> bool {
 }
 
 impl Config {
+    /// Returns the effective Microsoft OAuth Client ID: the user's custom override
+    /// if configured and non-empty, otherwise Obelisk's built-in default Client ID.
+    pub fn effective_microsoft_client_id(&self) -> &str {
+        self.microsoft_client_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(DEFAULT_MICROSOFT_CLIENT_ID)
+    }
+
     /// Returns true if at least one Microsoft account is configured.
     pub fn has_microsoft_account(&self) -> bool {
         self.accounts
@@ -397,6 +409,29 @@ mod tests {
         assert_eq!(config.sort_by, SortBy::Alphabetical);
         assert!(config.accounts.is_empty());
         assert_eq!(config.total_playtime, 0);
+        assert_eq!(config.microsoft_client_id, None);
+        assert_eq!(
+            config.effective_microsoft_client_id(),
+            DEFAULT_MICROSOFT_CLIENT_ID
+        );
+    }
+
+    #[test]
+    fn test_effective_microsoft_client_id() {
+        let mut config = Config::default();
+        assert_eq!(
+            config.effective_microsoft_client_id(),
+            DEFAULT_MICROSOFT_CLIENT_ID
+        );
+
+        config.microsoft_client_id = Some("   ".to_string());
+        assert_eq!(
+            config.effective_microsoft_client_id(),
+            DEFAULT_MICROSOFT_CLIENT_ID
+        );
+
+        config.microsoft_client_id = Some("  custom-client-id  ".to_string());
+        assert_eq!(config.effective_microsoft_client_id(), "custom-client-id");
     }
 
     #[test]

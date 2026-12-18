@@ -349,10 +349,10 @@ impl SimpleComponent for SettingsDialog {
                 add_titled_with_icon[Some("accounts"), "Accounts", "avatar-default-symbolic"] = &adw::PreferencesPage {
                     adw::PreferencesGroup {
                         set_title: "Microsoft Authentication",
-                        set_description: Some("Your Azure AD Application client ID."),
+                        set_description: Some("Optional custom Microsoft OAuth Client ID. Leave empty to use Obelisk's built-in default."),
 
                         adw::EntryRow {
-                            set_title: "Client ID",
+                            set_title: "Custom Client ID",
                             set_show_apply_button: true,
                             #[watch]
                             set_text: &model.config.microsoft_client_id.clone().unwrap_or_default(),

@@ -205,14 +205,7 @@ pub fn refresh_single_account(account: &Account, client_id: &str) -> Result<Acco
 }
 
 pub fn refresh_all_accounts(config: &mut Config) -> Result<(), String> {
-    let Some(client_id) = config
-        .microsoft_client_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    else {
-        return Err("Microsoft Client ID is not configured.".to_string());
-    };
+    let client_id = config.effective_microsoft_client_id().to_string();
     let mut updated_accounts = Vec::new();
     let mut some_failed = false;
 
@@ -221,7 +214,7 @@ pub fn refresh_all_accounts(config: &mut Config) -> Result<(), String> {
             AccountType::Offline => {
                 updated_accounts.push(account.clone());
             }
-            AccountType::Microsoft => match refresh_auth(client_id, &account.refresh_token) {
+            AccountType::Microsoft => match refresh_auth(&client_id, &account.refresh_token) {
                 Ok(new_acc) => updated_accounts.push(new_acc),
                 Err(_) => {
                     eprintln!("Failed to refresh Microsoft account {}", account.uuid);

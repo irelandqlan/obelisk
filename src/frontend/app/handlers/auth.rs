@@ -24,60 +24,46 @@ impl AppModel {
     }
 
     pub(crate) fn handle_login_start(&mut self, sender: &ComponentSender<AppModel>) {
-        if let Some(client_id) = self.config.microsoft_client_id.clone() {
-            self.auth_in_progress = true;
-            let sender_clone = sender.input_sender().clone();
+        let client_id = self.config.effective_microsoft_client_id().to_string();
+        self.auth_in_progress = true;
+        let sender_clone = sender.input_sender().clone();
 
-            crate::backend::core::tasks::spawn_io(move || {
-                match auth::start_device_code_flow(&client_id) {
-                    Ok(dc) => {
-                        let _ = sender_clone.send(AppMsg::LoginDeviceCode(
-                            dc.user_code.clone(),
-                            dc.verification_uri.clone(),
-                        ));
+        crate::backend::core::tasks::spawn_io(move || {
+            match auth::start_device_code_flow(&client_id) {
+                Ok(dc) => {
+                    let _ = sender_clone.send(AppMsg::LoginDeviceCode(
+                        dc.user_code.clone(),
+                        dc.verification_uri.clone(),
+                    ));
 
-                        match auth::poll_for_ms_token(
-                            &client_id,
-                            &dc.device_code,
-                            dc.interval,
-                            dc.expires_in,
-                        ) {
-                            Ok((access_token, refresh_token)) => {
-                                match auth::complete_auth(&access_token, &refresh_token) {
-                                    Ok(account) => {
-                                        let _ = sender_clone
-                                            .send(AppMsg::LoginResult(Ok(account)));
-                                    }
-                                    Err(e) => {
-                                        let _ = sender_clone
-                                            .send(AppMsg::LoginResult(Err(e.to_string())));
-                                    }
+                    match auth::poll_for_ms_token(
+                        &client_id,
+                        &dc.device_code,
+                        dc.interval,
+                        dc.expires_in,
+                    ) {
+                        Ok((access_token, refresh_token)) => {
+                            match auth::complete_auth(&access_token, &refresh_token) {
+                                Ok(account) => {
+                                    let _ = sender_clone
+                                        .send(AppMsg::LoginResult(Ok(account)));
+                                }
+                                Err(e) => {
+                                    let _ = sender_clone
+                                        .send(AppMsg::LoginResult(Err(e.to_string())));
                                 }
                             }
-                            Err(e) => {
-                                let _ = sender_clone.send(AppMsg::LoginResult(Err(e.to_string())));
-                            }
+                        }
+                        Err(e) => {
+                            let _ = sender_clone.send(AppMsg::LoginResult(Err(e.to_string())));
                         }
                     }
-                    Err(e) => {
-                        let _ = sender_clone.send(AppMsg::LoginResult(Err(e.to_string())));
-                    }
                 }
-            });
-        } else {
-            let dialog = adw::AlertDialog::builder()
-                .heading("No Client ID")
-                .body("Please set your Microsoft Azure Client ID in the app settings before signing in.")
-                .close_response("ok")
-                .default_response("ok")
-                .build();
-            dialog.add_response("ok", "OK");
-            dialog.choose(
-                self.account_view.widget(),
-                None::<&gtk::gio::Cancellable>,
-                |_| {},
-            );
-        }
+                Err(e) => {
+                    let _ = sender_clone.send(AppMsg::LoginResult(Err(e.to_string())));
+                }
+            }
+        });
     }
 
     pub(crate) fn handle_login_device_code(&self, code: String, uri: String) {
