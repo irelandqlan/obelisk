@@ -75,10 +75,6 @@ Main view showing instances in grid layout
 </div>
 
 <div align="center">
-  <img src="screenshots/gallery/setup-step2-clientid.png" alt="Setup Client ID" width="850">
-</div>
-
-<div align="center">
   <img src="screenshots/gallery/setup-step4-javainstallation.png" alt="Setup Java Download" width="850">
 </div>
 

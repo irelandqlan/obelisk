@@ -16,8 +16,8 @@ This is generally where I'd imagine Obelisk is headed. Feel free to add feature 
 
 ## Major Goals
 
-### Official Microsoft / Azure Client ID
-Right now, signing in with a Microsoft account requires bringing your own Azure Client ID during initial setup. Getting an official, Mojang-approved Client ID for Obelisk is a big priority so new users can just sign in out of the box without having to conjure a Client ID. 
+### Verified Microsoft / Azure Client ID
+Obelisk includes a built-in default Client ID, which is currently pending official Mojang approval/verification so Microsoft sign-in works seamlessly out of the box.
 
 ### Flathub Release
 Currently Obelisk is distributed as a `.flatpak` bundle on GitHub Releases. The goal is to get Obelisk packaged and published directly on [Flathub](https://flathub.org/) for automatic updates and easier discovery in GNOME Software / Discover.

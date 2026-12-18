@@ -28,9 +28,8 @@ impl LogSanitizer {
     pub fn from_config(config: &Config, extra_account: Option<&Account>) -> Self {
         let mut sanitizer = Self::default();
 
-        if let Some(ref client_id) = config.microsoft_client_id {
-            sanitizer.add_secret(client_id, "<CLIENT_ID>", true);
-        }
+        sanitizer.add_secret(crate::config::DEFAULT_MICROSOFT_CLIENT_ID, "<CLIENT_ID>", true);
+        sanitizer.add_secret(config.effective_microsoft_client_id(), "<CLIENT_ID>", true);
 
         for account in &config.accounts {
             sanitizer.add_account(account);
