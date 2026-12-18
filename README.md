@@ -36,8 +36,6 @@
 > [!WARNING]
 > From personal experience, it's stable enough to use regularly, but as always, it's in development. So there's a risk of data loss, etc. Be careful!
 
----
-
 ## About
 
 **Obelisk** is a Minecraft launcher designed specifically and mainly for the GNOME desktop environment.
