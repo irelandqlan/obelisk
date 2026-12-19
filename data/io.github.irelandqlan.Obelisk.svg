@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
   <defs>
-    <!-- Creeper face glow filter -->
+    <!-- Accent glow filter -->
     <filter id="green-glow" x="-30%" y="-30%" width="160%" height="160%">
       <feGaussianBlur stdDeviation="2.5" result="blur"/>
       <feMerge>
@@ -16,10 +16,10 @@
       <stop offset="100%" stop-color="#00ff66" stop-opacity="0"/>
     </radialGradient>
 
-    <!-- Creeper face vibrant green gradient -->
-    <linearGradient id="creeper-grad" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#00ff66"/>
-      <stop offset="100%" stop-color="#00aa3a"/>
+    <!-- Glowing green accent gradient (userSpaceOnUse so vertical strokes render) -->
+    <linearGradient id="accent-grad" gradientUnits="userSpaceOnUse" x1="64" y1="54" x2="64" y2="82">
+      <stop offset="0%" stop-color="#26ff7d"/>
+      <stop offset="100%" stop-color="#00bf45"/>
     </linearGradient>
 
     <!-- Obelisk column gradients -->
@@ -57,8 +57,10 @@
     </linearGradient>
   </defs>
 
-  <!-- Flat background squircle (No drop shadow or gradient border to prevent any dock clipping) -->
-  <rect x="8" y="8" width="112" height="112" rx="24" fill="#181a20"/>
+  <!-- Squircle base with bottom lip -->
+  <rect x="8" y="12" width="112" height="108" rx="24" fill="#090a0e"/>
+  <rect x="8" y="8" width="112" height="108" rx="24" fill="#181a20"/>
+  <g transform="translate(0, -2)">
 
   <!-- Soft green radial aura behind the obelisk -->
   <circle cx="64" cy="72" r="42" fill="url(#aura-glow)"/>
@@ -102,16 +104,13 @@
   <!-- Column left-top edge highlight -->
   <line x1="40" y1="36" x2="64" y2="48" stroke="#ffffff" stroke-width="0.75" stroke-opacity="0.12"/>
 
-  <!-- Glowing Creeper Face -->
-  <g fill="url(#creeper-grad)" filter="url(#green-glow)">
-    <!-- Left Eye -->
-    <path d="M 55,58.5 L 61,61.5 L 61,67.5 L 55,64.5 Z"/>
-    
-    <!-- Right Eye -->
-    <path d="M 67,61.5 L 73,58.5 L 73,64.5 L 67,67.5 Z"/>
-    
-    <!-- Nose & Mouth (Symmetric Joined Path) -->
-    <path d="M 64,69 L 67,67.5 L 67,70.5 L 70,69 L 70,75 L 64,78 L 58,75 L 58,69 L 61,70.5 L 61,67.5 Z"/>
+  <!-- Glowing Isometric Voxel Cube -->
+  <g fill="none" stroke="url(#accent-grad)" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round" filter="url(#green-glow)">
+    <!-- Outer hexagon -->
+    <path d="M 64,54 L 76,61 L 76,75 L 64,82 L 52,75 L 52,61 Z"/>
+    <!-- Inner cube edges -->
+    <path d="M 64,68 L 52,61"/>
+    <path d="M 64,68 L 76,61"/>
   </g>
 
   <!-- Foreground particles (in front of obelisk) -->
@@ -119,4 +118,5 @@
   <rect x="98" y="74" width="3" height="3" fill="#00ff66" opacity="0.6" filter="url(#green-glow)"/>
   <rect x="76" y="96" width="3.5" height="3.5" fill="#00ff66" opacity="0.7" filter="url(#green-glow)"/>
   <rect x="46" y="104" width="3" height="3" fill="#00ff66" opacity="0.5" filter="url(#green-glow)"/>
+  </g>
 </svg>
