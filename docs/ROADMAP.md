@@ -16,9 +16,6 @@ This is generally where I'd imagine Obelisk is headed. Feel free to add feature 
 
 ## Major Goals
 
-### Verified Microsoft / Azure Client ID
-Obelisk includes a built-in default Client ID, which is currently pending official Mojang approval/verification so Microsoft sign-in works seamlessly out of the box.
-
 ### Flathub Release
 Currently Obelisk is distributed as a `.flatpak` bundle on GitHub Releases. The goal is to get Obelisk packaged and published directly on [Flathub](https://flathub.org/) for automatic updates and easier discovery in GNOME Software / Discover.
 
