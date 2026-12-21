@@ -263,7 +263,7 @@ impl SimpleComponent for SettingsDialog {
                     },
 
                     adw::PreferencesGroup {
-                        set_title: "Privacy & Security",
+                        set_title: "Privacy &amp; Security",
 
                         adw::ActionRow {
                             set_title: "Redact Sensitive Console Logs",
