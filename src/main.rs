@@ -208,6 +208,70 @@ fn main() {
             padding: 0px 16px;
         }
 
+        .desc-image-link {
+            background-color: alpha(currentColor, 0.08);
+            border: none;
+            border-radius: 6px;
+            box-shadow: none;
+            padding: 4px 10px;
+            min-height: 0;
+            min-width: 0;
+            font-size: 13px;
+            font-weight: 500;
+            transition: background-color 150ms ease;
+        }
+
+        .desc-image-link:hover {
+            background-color: alpha(currentColor, 0.14);
+        }
+
+        .desc-image-link:active {
+            background-color: alpha(currentColor, 0.20);
+        }
+
+        .desc-image-link:focus:not(:focus-visible) {
+            outline: none;
+            box-shadow: none;
+        }
+
+        .desc-image-btn {
+            background: transparent;
+            background-color: transparent;
+            border: none;
+            border-radius: 6px;
+            box-shadow: none;
+            padding: 0;
+            margin: 0;
+            min-height: 0;
+            min-width: 0;
+            transition: opacity 150ms ease;
+        }
+
+        .desc-image-btn:hover {
+            background: transparent;
+            background-color: transparent;
+            box-shadow: none;
+            opacity: 0.9;
+        }
+
+        .desc-image-btn:active {
+            background: transparent;
+            background-color: transparent;
+            box-shadow: none;
+            opacity: 0.8;
+        }
+
+        .desc-image-btn:focus:not(:focus-visible) {
+            outline: none;
+            box-shadow: none;
+        }
+
+        .desc-separator {
+            margin-top: 6px;
+            margin-bottom: 6px;
+            opacity: 0.45;
+        }
+
         /* ── Overview Grid ────────────────────────────────────────────── */
 
         .overview-root {

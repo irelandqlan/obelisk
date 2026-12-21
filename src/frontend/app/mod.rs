@@ -819,6 +819,9 @@ impl SimpleComponent for AppModel {
         root: Self::Root,
         sender: ComponentSender<Self>,
     ) -> ComponentParts<Self> {
+        crate::frontend::dialogs::description::set_auto_load_external_images(
+            config.auto_load_external_images,
+        );
         let settings_dialog = SettingsDialog::builder().launch(config.clone()).forward(
             sender.input_sender(),
             |msg| match msg {

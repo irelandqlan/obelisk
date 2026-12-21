@@ -79,6 +79,7 @@ pub enum SettingsInput {
     ForwardProgress(crate::backend::download::manager::DownloadMsg),
     SwitchRedactConsoleLogs(bool),
     ConfirmDisableLogRedaction,
+    SetAutoLoadExternalImages(bool),
 }
 
 #[derive(Debug)]
@@ -262,7 +263,7 @@ impl SimpleComponent for SettingsDialog {
                     },
 
                     adw::PreferencesGroup {
-                        set_title: "Privacy",
+                        set_title: "Privacy & Security",
 
                         adw::ActionRow {
                             set_title: "Redact Sensitive Console Logs",
@@ -275,6 +276,22 @@ impl SimpleComponent for SettingsDialog {
                                 set_active: model.config.redact_console_logs,
                                 connect_state_set[sender] => move |_, state| {
                                     sender.input(SettingsInput::SwitchRedactConsoleLogs(state));
+                                    gtk::glib::Propagation::Proceed
+                                }
+                            }
+                        },
+
+                        adw::ActionRow {
+                            set_title: "Automatically Load External Images",
+                            set_subtitle: "Skips the warning dialog in descriptions. External servers can see your IP address and track views.",
+                            set_subtitle_lines: 2,
+
+                            add_suffix = &gtk::Switch {
+                                set_valign: gtk::Align::Center,
+                                #[watch]
+                                set_active: model.config.auto_load_external_images,
+                                connect_state_set[sender] => move |_, state| {
+                                    sender.input(SettingsInput::SetAutoLoadExternalImages(state));
                                     gtk::glib::Propagation::Proceed
                                 }
                             }
@@ -608,6 +625,17 @@ impl SimpleComponent for SettingsDialog {
             SettingsInput::ConfirmDisableLogRedaction => {
                 self.config.redact_console_logs = false;
                 let _ = sender.output(SettingsOutput::SetRedactConsoleLogs(false));
+            }
+            SettingsInput::SetAutoLoadExternalImages(enabled) => {
+                if enabled == self.config.auto_load_external_images {
+                    return;
+                }
+                self.config.auto_load_external_images = enabled;
+                crate::frontend::dialogs::description::set_auto_load_external_images(enabled);
+                let _ = self.config.save();
+                sender
+                    .output(SettingsOutput::ConfigUpdated(self.config.clone()))
+                    .unwrap();
             }
         }
     }

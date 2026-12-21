@@ -1,7 +1,9 @@
 #![allow(unused_assignments)]
 use crate::backend::instance::manager::{create_instance, CreateInstanceOptions, ModLoader};
 use crate::backend::runtime::versions::MinecraftVersion;
-use crate::frontend::utils::{VersionSelector, VersionSelectorInput, VersionSelectorOutput};
+use crate::frontend::dialogs::instance::version_selector::{
+    VersionSelector, VersionSelectorInput, VersionSelectorOutput,
+};
 use adw::prelude::*;
 use relm4::prelude::*;
 use std::path::PathBuf;

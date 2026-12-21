@@ -30,6 +30,7 @@ pub fn create_demo_config() -> Config {
         sort_by: SortBy::LastPlayed,
         is_demo: true,
         redact_console_logs: true,
+        auto_load_external_images: false,
     }
 }
 

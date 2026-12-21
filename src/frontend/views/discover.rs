@@ -1,7 +1,7 @@
 use crate::backend::instance::modpack::{
     ModpackDetails, ModpackInfo, ModpackSource, ModpackVersionInfo, ModrinthSource,
 };
-use crate::frontend::dialogs::external::browser::{DescriptionDialog, DescriptionDialogInput};
+use crate::frontend::dialogs::description::{DescriptionDialog, DescriptionDialogInput};
 use crate::frontend::utils::format::{escape_pango as escape, format_downloads};
 use adw::prelude::*;
 use gtk::gdk;
