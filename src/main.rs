@@ -577,6 +577,25 @@ fn main() {
             background-color: alpha(@accent_color, 0.15);
             color: @accent_color;
         }
+
+        /* ── Instance Editor List (neutral text on selection) ─────────── */
+        .editor-list {
+            background-color: transparent;
+        }
+        .editor-list row {
+            border-radius: 6px;
+            margin: 1px 0;
+        }
+        .editor-list row:selected {
+            background-color: alpha(@accent_color, 0.14);
+            color: @window_fg_color;
+        }
+        .editor-list row:selected:hover {
+            background-color: alpha(@accent_color, 0.18);
+        }
+        .editor-list row:focus:not(:focus-visible) {
+            outline: none;
+        }
         .download-progress-circle {
             color: @accent_bg_color;
             transform: scale(1.25);

@@ -2,8 +2,10 @@
 use adw::prelude::*;
 use gtk::gdk;
 use relm4::prelude::*;
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 // ---------------------------------------------------------------------------
 // Data types
@@ -54,8 +56,7 @@ pub enum EditorInput {
     Close,
 
     // Selection
-    FocusVisibleItem(usize, bool, bool, bool), // index, is_shift, is_ctrl, is_click
-    FocusVisibleRow(usize),                    // visible row index (e.g. from keyboard navigation)
+    SelectionChanged,
     SelectAll,
     DeselectAll,
 
@@ -89,6 +90,7 @@ pub enum EditorInput {
     UpdateItems(Vec<EditorItem>),
     ShowToast(String),
     ToggleFocusedModEnabled,
+    ToggleModEnabled(usize),
     SetSelectedModsEnabled(bool),
     RenameWorldRequest(usize),
     RenameWorld(usize, String),
@@ -132,14 +134,13 @@ pub struct InstanceEditorDialog {
     items: Vec<EditorItem>,
     focused_index: Option<usize>,
     search_query: String,
-    selection_anchor: Option<usize>,
 
     // Maps list-box visible row index → items Vec index
     visible_indices: Vec<usize>,
 
     // Cache loaded textures so we don't re-read from disk on every rebuild
     icon_cache: HashMap<String, gdk::Texture>,
-    is_rebuilding: bool,
+    is_rebuilding: Rc<Cell<bool>>,
     // Widget references
     list_box: gtk::ListBox,
     sidebar_scroll: gtk::ScrolledWindow,
@@ -338,12 +339,40 @@ impl InstanceEditorDialog {
 
 
 
+    fn toggle_mod_enabled(&mut self, idx: usize, sender: &ComponentSender<Self>) {
+        if let Some(item) = self.items.get_mut(idx) {
+            item.enabled = !item.enabled;
+            let filename = item.filename.clone();
+            let enabled = item.enabled;
+
+            // Update row appearance in place instead of rebuilding the whole list.
+            if let Some(pos) = self.visible_indices.iter().position(|&i| i == idx) {
+                if let Some(row) = self.list_box.row_at_index(pos as i32) {
+                    if enabled {
+                        row.remove_css_class("dim-label");
+                    } else {
+                        row.add_css_class("dim-label");
+                    }
+                }
+            }
+
+            if self.focused_index == Some(idx) {
+                self.update_detail_panel();
+            }
+
+            sender
+                .output_sender()
+                .send(EditorOutput::SetModsEnabled(vec![filename], enabled))
+                .ok();
+        }
+    }
+
     // -------------------------------------------------------------------
     // Full list rebuild — only called when the list content actually changes
-    // (open, search, remove, multi-select toggle, select/deselect all)
+    // (open, search, remove, updates)
     // -------------------------------------------------------------------
-    fn rebuild_list(&mut self, sender: &relm4::ComponentSender<Self>) {
-        self.is_rebuilding = true;
+    fn rebuild_list(&mut self, _sender: &relm4::ComponentSender<Self>) {
+        self.is_rebuilding.set(true);
         // Pre-cache all icons before entering the loop (needs &mut self)
         for item in &self.items {
             if let Some(icon_path) = &item.icon_path {
@@ -382,8 +411,7 @@ impl InstanceEditorDialog {
             let row = adw::ActionRow::builder()
                 .title(&item.name)
                 .use_markup(false)
-                .activatable(true)
-                .focusable(false)
+                .activatable(false)
                 .build();
 
             // Subtitle - only show if it's different from the title or provides new info
@@ -415,10 +443,6 @@ impl InstanceEditorDialog {
                 row.add_css_class("dim-label");
             }
 
-            if item.is_checked {
-                row.add_css_class("selected");
-            }
-
             if let Some(update) = self.updates.get(&item.filename) {
                 let badge = gtk::Label::builder()
                     .label("●")
@@ -430,53 +454,24 @@ impl InstanceEditorDialog {
                 row.add_suffix(&badge);
             }
 
-            let actual_idx = idx;
-            let s_clone = sender.input_sender().clone();
-
-            // Immediate selection gesture for mouse clicks
-            let select_gesture = gtk::GestureClick::builder()
-                .button(1) // Left click only
-                .build();
-            select_gesture.connect_pressed(move |gesture, _, _, _| {
-                let (shift, ctrl) = gesture
-                    .current_event()
-                    .map(|e| {
-                        let mods = e.modifier_state();
-                        (
-                            mods.contains(gdk::ModifierType::SHIFT_MASK),
-                            mods.contains(gdk::ModifierType::CONTROL_MASK),
-                        )
-                    })
-                    .unwrap_or((false, false));
-                s_clone
-                    .send(EditorInput::FocusVisibleItem(actual_idx, shift, ctrl, true))
-                    .ok();
-            });
-            row.add_controller(select_gesture);
-
-            // Right-click support
-            let gesture = gtk::GestureClick::builder()
-                .button(3) // Right click
-                .build();
-            let sender_clone = sender.input_sender().clone();
-            gesture.connect_pressed(move |_, _, x, y| {
-                sender_clone
-                    .send(EditorInput::ShowContextMenu(actual_idx, x, y))
-                    .ok();
-            });
-            row.add_controller(gesture);
-
-            // We use row_selected on the ListBox instead for single selection
-
             list_box.append(&row);
             self.visible_indices.push(idx);
         }
 
-        // Restore selection
+        // Restore selection natively in GTK ListBox
+        for (pos, &item_idx) in self.visible_indices.iter().enumerate() {
+            if self.items.get(item_idx).is_some_and(|i| i.is_checked) {
+                if let Some(row) = list_box.row_at_index(pos as i32) {
+                    list_box.select_row(Some(&row));
+                }
+            }
+        }
         if let Some(focused) = self.focused_index {
             if let Some(pos) = self.visible_indices.iter().position(|&i| i == focused) {
                 if let Some(row) = list_box.row_at_index(pos as i32) {
-                    list_box.select_row(Some(&row));
+                    if !row.is_selected() {
+                        list_box.select_row(Some(&row));
+                    }
                 }
             }
         }
@@ -488,7 +483,7 @@ impl InstanceEditorDialog {
 
         // Update detail panel
         self.update_detail_panel();
-        self.is_rebuilding = false;
+        self.is_rebuilding.set(false);
     }
 }
 
@@ -703,9 +698,9 @@ impl SimpleComponent for InstanceEditorDialog {
 
                                             #[local_ref]
                                             list_box_ref -> gtk::ListBox {
-                                                #[watch]
-                                                set_selection_mode: gtk::SelectionMode::Single,
-                                                set_css_classes: &["navigation-sidebar"],
+                                                set_selection_mode: gtk::SelectionMode::Multiple,
+                                                set_activate_on_single_click: false,
+                                                set_css_classes: &["editor-list"],
                                                 set_margin_start: 6,
                                                 set_margin_end: 6,
                                                 set_margin_bottom: 6,
@@ -944,6 +939,7 @@ impl SimpleComponent for InstanceEditorDialog {
         let detail_placeholder = adw::StatusPage::new();
         let context_menu = gtk::Popover::new();
 
+        let is_rebuilding = Rc::new(Cell::new(false));
         let mut model = InstanceEditorDialog {
             visible: false,
             title: String::new(),
@@ -951,9 +947,8 @@ impl SimpleComponent for InstanceEditorDialog {
             items: Vec::new(),
             focused_index: None,
             search_query: String::new(),
-            selection_anchor: None,
             visible_indices: Vec::new(),
-            is_rebuilding: false,
+            is_rebuilding: Rc::clone(&is_rebuilding),
             icon_cache: HashMap::new(),
             list_box: list_box.clone(),
             sidebar_scroll: sidebar_scroll.clone(),
@@ -1038,35 +1033,47 @@ impl SimpleComponent for InstanceEditorDialog {
             });
         }
         root.add_controller(drop_target);
-        // --- Selection change (Keyboard only) ---
+        // --- Native ListBox selection changes (mouse, Shift/Ctrl, and keyboard) ---
         {
             let sender_clone = sender.input_sender().clone();
-
-            list_box.connect_row_selected(move |_lb, row| {
-                if let Some(row) = row {
-                    let idx = row.index();
-
-                    // Only handle if NOT a mouse event (clicks handled by per-row gestures)
-                    let display = gdk::Display::default().unwrap();
-                    let is_mouse = display
-                        .default_seat()
-                        .and_then(|s| s.pointer())
-                        .map(|d| {
-                            d.modifier_state().intersects(
-                                gdk::ModifierType::BUTTON1_MASK
-                                    | gdk::ModifierType::BUTTON2_MASK
-                                    | gdk::ModifierType::BUTTON3_MASK,
-                            )
-                        })
-                        .unwrap_or(false);
-
-                    if !is_mouse {
-                        sender_clone
-                            .send(EditorInput::FocusVisibleRow(idx as usize))
-                            .ok();
-                    }
+            let rebuilding_flag = Rc::clone(&is_rebuilding);
+            list_box.connect_selected_rows_changed(move |_lb| {
+                if !rebuilding_flag.get() {
+                    sender_clone.send(EditorInput::SelectionChanged).ok();
                 }
             });
+        }
+
+        // --- Single right-click controller on the ListBox (preserves multi-selection) ---
+        {
+            let rclick = gtk::GestureClick::builder()
+                .button(3)
+                .propagation_phase(gtk::PropagationPhase::Capture)
+                .build();
+            let sender_clone = sender.input_sender().clone();
+            let lb_clone = list_box.clone();
+            let rebuilding_flag = Rc::clone(&is_rebuilding);
+            rclick.connect_pressed(move |gesture, _, x, y| {
+                let Some(row) = lb_clone.row_at_y(y as i32) else {
+                    return;
+                };
+                let visible_idx = row.index();
+                if visible_idx < 0 {
+                    return;
+                }
+                if !row.is_selected() {
+                    rebuilding_flag.set(true);
+                    lb_clone.unselect_all();
+                    lb_clone.select_row(Some(&row));
+                    rebuilding_flag.set(false);
+                    sender_clone.send(EditorInput::SelectionChanged).ok();
+                }
+                gesture.set_state(gtk::EventSequenceState::Claimed);
+                sender_clone
+                    .send(EditorInput::ShowContextMenu(visible_idx as usize, x, y))
+                    .ok();
+            });
+            list_box.add_controller(rclick);
         }
 
         model.toast_overlay = widgets.toast_overlay.clone();
@@ -1111,8 +1118,13 @@ impl SimpleComponent for InstanceEditorDialog {
             }
             EditorInput::GoBack => {
                 self.focused_index = None;
+                self.is_rebuilding.set(true);
+                self.list_box.unselect_all();
+                self.is_rebuilding.set(false);
+                for item in &mut self.items {
+                    item.is_checked = false;
+                }
                 self.update_detail_panel();
-                self.rebuild_list(&sender);
                 if self.collapsed {
                     self.split_view.set_show_content(false);
                 }
@@ -1130,17 +1142,11 @@ impl SimpleComponent for InstanceEditorDialog {
             }
             EditorInput::ToggleFocusedModEnabled => {
                 if let Some(focused) = self.focused_index {
-                    if let Some(item) = self.items.get_mut(focused) {
-                        item.enabled = !item.enabled;
-                        sender
-                            .output_sender()
-                            .send(EditorOutput::SetModsEnabled(
-                                vec![item.filename.clone()],
-                                item.enabled,
-                            ))
-                            .ok();
-                    }
+                    self.toggle_mod_enabled(focused, &sender);
                 }
+            }
+            EditorInput::ToggleModEnabled(idx) => {
+                self.toggle_mod_enabled(idx, &sender);
             }
             EditorInput::SetSelectedModsEnabled(enable) => {
                 let filenames: Vec<String> = self
@@ -1226,103 +1232,67 @@ impl SimpleComponent for InstanceEditorDialog {
             }
 
             // ---------------------------------------------------------------
-            // Focus / selection: rebuild list
+            // Focus / selection: sync model directly from native ListBox state
             // ---------------------------------------------------------------
-            EditorInput::FocusVisibleItem(item_idx, is_shift, is_ctrl, is_click) => {
-                if item_idx >= self.items.len() {
-                    return;
+            EditorInput::SelectionChanged => {
+                let selected_rows = self.list_box.selected_rows();
+                for item in &mut self.items {
+                    item.is_checked = false;
                 }
 
-                let focus_changed = self.focused_index != Some(item_idx);
-
-                // Prevent infinite GUI event feedback loops from programmatic selection syncs
-                if !focus_changed && !is_shift && !is_ctrl && !is_click {
-                    return;
-                }
-
-                self.focused_index = Some(item_idx);
-
-                if is_shift {
-                    // Range selection from anchor to clicked item
-                    // Find positions in visible_indices
-                    let clicked_visible_pos =
-                        self.visible_indices.iter().position(|&x| x == item_idx);
-                    let anchor_visible_pos = self
-                        .selection_anchor
-                        .and_then(|anchor_idx| {
-                            self.visible_indices.iter().position(|&x| x == anchor_idx)
-                        })
-                        .or(clicked_visible_pos);
-
-                    if let (Some(start_pos), Some(end_pos)) =
-                        (anchor_visible_pos, clicked_visible_pos)
-                    {
-                        let min_pos = start_pos.min(end_pos);
-                        let max_pos = start_pos.max(end_pos);
-
-                        // Clear all other items
-                        for item in &mut self.items {
-                            item.is_checked = false;
-                        }
-
-                        // Select all items in the visible range
-                        for pos in min_pos..=max_pos {
-                            if let Some(&idx) = self.visible_indices.get(pos) {
-                                if let Some(item) = self.items.get_mut(idx) {
-                                    item.is_checked = true;
-                                }
+                let mut selected_item_indices: Vec<usize> = Vec::with_capacity(selected_rows.len());
+                for row in &selected_rows {
+                    let pos = row.index();
+                    if pos >= 0 {
+                        if let Some(&item_idx) = self.visible_indices.get(pos as usize) {
+                            if let Some(item) = self.items.get_mut(item_idx) {
+                                item.is_checked = true;
+                                selected_item_indices.push(item_idx);
                             }
                         }
                     }
-                } else if is_ctrl {
-                    // Ctrl Click: Toggle selection of clicked item, and set it as the new anchor
-                    if let Some(item) = self.items.get_mut(item_idx) {
-                        item.is_checked = !item.is_checked;
+                }
+
+                let focused_row_idx = self
+                    .list_box
+                    .focus_child()
+                    .and_downcast::<gtk::ListBoxRow>()
+                    .and_then(|r| {
+                        let idx = r.index();
+                        (idx >= 0)
+                            .then_some(idx as usize)
+                            .and_then(|p| self.visible_indices.get(p).copied())
+                    });
+
+                self.focused_index = if let Some(fr) = focused_row_idx {
+                    if selected_item_indices.contains(&fr) {
+                        Some(fr)
+                    } else {
+                        selected_item_indices.last().copied()
                     }
-                    self.selection_anchor = Some(item_idx);
+                } else if selected_item_indices.len() == 1 {
+                    selected_item_indices.first().copied()
+                } else if self
+                    .focused_index
+                    .is_some_and(|fi| selected_item_indices.contains(&fi))
+                {
+                    self.focused_index
                 } else {
-                    // Plain Click: Uniselect the clicked item and set it as the anchor
-                    for (idx, item) in self.items.iter_mut().enumerate() {
-                        item.is_checked = idx == item_idx;
-                    }
-                    self.selection_anchor = Some(item_idx);
-                }
+                    selected_item_indices.last().copied()
+                };
 
-                // Update details and rebuild the list to show new selection backgrounds
                 self.update_detail_panel();
-                self.rebuild_list(&sender);
 
-                // When collapsed, navigate forward to the detail page
-                if self.collapsed {
+                if self.collapsed && self.focused_index.is_some() {
                     self.split_view.set_show_content(true);
-                }
-
-                // Sync list view selection for keyboard/focus highlight
-                if let Some(pos) = self.visible_indices.iter().position(|&i| i == item_idx) {
-                    if let Some(row) = self.list_box.row_at_index(pos as i32) {
-                        if self.list_box.selected_row().as_ref() != Some(&row) {
-                            self.list_box.select_row(Some(&row));
-                        }
-                    }
-                }
-            }
-            EditorInput::FocusVisibleRow(visible_idx) => {
-                if let Some(&item_idx) = self.visible_indices.get(visible_idx) {
-                    sender.input(EditorInput::FocusVisibleItem(item_idx, false, false, false));
                 }
             }
 
             EditorInput::SelectAll => {
-                for item in &mut self.items {
-                    item.is_checked = true;
-                }
-                self.rebuild_list(&sender);
+                self.list_box.select_all();
             }
             EditorInput::DeselectAll => {
-                for item in &mut self.items {
-                    item.is_checked = false;
-                }
-                self.rebuild_list(&sender);
+                self.list_box.unselect_all();
             }
             EditorInput::RemoveRequest(index_opt) => {
                 let target_idx = index_opt.or(self.focused_index);
@@ -1519,10 +1489,7 @@ impl SimpleComponent for InstanceEditorDialog {
                 let ctrl = modifiers.contains(gdk::ModifierType::CONTROL_MASK);
                 match key {
                     gdk::Key::a if ctrl => {
-                        for item in &mut self.items {
-                            item.is_checked = true;
-                        }
-                        self.rebuild_list(&sender);
+                        self.list_box.select_all();
                     }
                     gdk::Key::Delete | gdk::Key::BackSpace => {
                         if self.checked_count() > 0 {
@@ -1533,10 +1500,7 @@ impl SimpleComponent for InstanceEditorDialog {
                     }
                     gdk::Key::Escape => {
                         if self.checked_count() > 0 {
-                            for item in &mut self.items {
-                                item.is_checked = false;
-                            }
-                            self.rebuild_list(&sender);
+                            self.list_box.unselect_all();
                         } else {
                             self.visible = false;
                         }
@@ -1642,7 +1606,10 @@ impl SimpleComponent for InstanceEditorDialog {
                     self.visible = false;
                 }
             }
-            EditorInput::ShowContextMenu(index, x, y) => {
+            EditorInput::ShowContextMenu(visible_idx, x, y) => {
+                let Some(&index) = self.visible_indices.get(visible_idx) else {
+                    return;
+                };
                 let popover = &self.context_menu;
                 if popover.parent().is_some() {
                     popover.popdown();
@@ -1696,7 +1663,7 @@ impl SimpleComponent for InstanceEditorDialog {
                     // Move submenu
                     if !is_components {
                         let move_submenu = gtk::gio::Menu::new();
-                        
+
                         move_submenu.append(Some("Send to…"), Some("menu.send_selected"));
                         let s = s_clone.clone();
                         let act = gtk::gio::SimpleAction::new("send_selected", None);
@@ -1716,18 +1683,18 @@ impl SimpleComponent for InstanceEditorDialog {
                         section1.append_submenu(Some("Move"), &move_submenu);
                     }
 
-                    menu.append_section(None, &section1);
+                    if section1.n_items() > 0 {
+                        menu.append_section(None, &section1);
+                    }
 
-                    let section2 = gtk::gio::Menu::new();
-                    section2.append(Some("Remove Selected"), Some("menu.remove_selected"));
-                    let s = s_clone.clone();
-                    let act = gtk::gio::SimpleAction::new("remove_selected", None);
-                    act.connect_activate(move |_, _| {
-                        s.send(EditorInput::RemoveSelected).ok();
-                    });
-                    action_group.add_action(&act);
-                    menu.append_section(None, &section2);
-
+                    if !is_components {
+                        let section2 = gtk::gio::Menu::new();
+                        let delete_item = gtk::gio::MenuItem::new(None, None);
+                        use relm4::gtk::glib::prelude::ToVariant;
+                        delete_item.set_attribute_value("custom", Some(&"delete-btn".to_variant()));
+                        section2.append_item(&delete_item);
+                        menu.append_section(None, &section2);
+                    }
                 } else {
                     // SINGLE-SELECT MENU
                     let section1 = gtk::gio::Menu::new();
@@ -1736,9 +1703,8 @@ impl SimpleComponent for InstanceEditorDialog {
                         section1.append(Some("Rename…"), Some("menu.rename"));
                         let s = s_clone.clone();
                         let act = gtk::gio::SimpleAction::new("rename", None);
-                        let idx = index;
                         act.connect_activate(move |_, _| {
-                            s.send(EditorInput::RenameWorldRequest(idx)).ok();
+                            s.send(EditorInput::RenameWorldRequest(index)).ok();
                         });
                         action_group.add_action(&act);
                     }
@@ -1750,7 +1716,7 @@ impl SimpleComponent for InstanceEditorDialog {
                             let s = s_clone.clone();
                             let act = gtk::gio::SimpleAction::new("toggle_enabled", None);
                             act.connect_activate(move |_, _| {
-                                s.send(EditorInput::ToggleFocusedModEnabled).ok();
+                                s.send(EditorInput::ToggleModEnabled(index)).ok();
                             });
                             action_group.add_action(&act);
                         }
@@ -1763,32 +1729,34 @@ impl SimpleComponent for InstanceEditorDialog {
                         move_submenu.append(Some("Send to…"), Some("menu.send"));
                         let s = s_clone.clone();
                         let act = gtk::gio::SimpleAction::new("send", None);
-                        let idx = index;
                         act.connect_activate(move |_, _| {
-                            s.send(EditorInput::MoveItemRequest(idx)).ok();
+                            s.send(EditorInput::MoveItemRequest(index)).ok();
                         });
                         action_group.add_action(&act);
 
                         move_submenu.append(Some("Copy to…"), Some("menu.copy"));
                         let s = s_clone.clone();
                         let act = gtk::gio::SimpleAction::new("copy", None);
-                        let idx = index;
                         act.connect_activate(move |_, _| {
-                            s.send(EditorInput::CopyItemRequest(idx)).ok();
+                            s.send(EditorInput::CopyItemRequest(index)).ok();
                         });
                         action_group.add_action(&act);
 
                         section1.append_submenu(Some("Move"), &move_submenu);
                     }
 
-                    menu.append_section(None, &section1);
+                    if section1.n_items() > 0 {
+                        menu.append_section(None, &section1);
+                    }
 
-                    let section2 = gtk::gio::Menu::new();
-                    let delete_item = gtk::gio::MenuItem::new(None, None);
-                    use relm4::gtk::glib::prelude::ToVariant;
-                    delete_item.set_attribute_value("custom", Some(&"delete-mod-btn".to_variant()));
-                    section2.append_item(&delete_item);
-                    menu.append_section(None, &section2);
+                    if !is_components {
+                        let section2 = gtk::gio::Menu::new();
+                        let delete_item = gtk::gio::MenuItem::new(None, None);
+                        use relm4::gtk::glib::prelude::ToVariant;
+                        delete_item.set_attribute_value("custom", Some(&"delete-btn".to_variant()));
+                        section2.append_item(&delete_item);
+                        menu.append_section(None, &section2);
+                    }
                 }
 
                 // General section (Select All)
@@ -1806,31 +1774,33 @@ impl SimpleComponent for InstanceEditorDialog {
                 popover_menu.insert_action_group("menu", Some(&action_group));
 
                 if !is_components {
-                    let delete_btn = crate::frontend::views::instance::helpers::build_flat_menu_button("Delete");
+                    let is_multi = checked_indices.len() > 1;
+                    let label = if is_multi { "Remove Selected" } else { "Delete" };
+                    let delete_btn =
+                        crate::frontend::views::instance::helpers::build_flat_menu_button(label);
                     delete_btn.add_css_class("destructive-action");
 
                     let s = s_clone.clone();
                     let pop = popover_menu.clone();
-                    let idx = index;
                     delete_btn.connect_clicked(move |_| {
                         pop.popdown();
-                        s.send(EditorInput::RemoveRequest(Some(idx))).ok();
+                        if is_multi {
+                            s.send(EditorInput::RemoveSelected).ok();
+                        } else {
+                            s.send(EditorInput::RemoveRequest(Some(index))).ok();
+                        }
                     });
-                    popover_menu.add_child(&delete_btn, "delete-mod-btn");
+                    popover_menu.add_child(&delete_btn, "delete-btn");
                 }
 
-                if let Some(pos) = self.visible_indices.iter().position(|&idx| idx == index) {
-                    if let Some(row) = self.list_box.row_at_index(pos as i32) {
-                        popover_menu.set_parent(&row);
-                        crate::frontend::utils::configure_and_show_popover(
-                            popover_menu.upcast_ref::<gtk::Popover>(),
-                            &row,
-                            x,
-                            y,
-                        );
-                        self.context_menu = popover_menu.upcast::<gtk::Popover>();
-                    }
-                }
+                popover_menu.set_parent(&self.list_box);
+                crate::frontend::utils::configure_and_show_popover(
+                    popover_menu.upcast_ref::<gtk::Popover>(),
+                    &self.list_box,
+                    x,
+                    y,
+                );
+                self.context_menu = popover_menu.upcast::<gtk::Popover>();
             }
         }
     }
