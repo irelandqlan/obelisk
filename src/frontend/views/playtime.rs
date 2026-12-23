@@ -45,6 +45,8 @@ pub struct PlaytimeView {
     instance_data: Vec<InstancePlaytimeEntry>,
     recent_sessions: Vec<(String, u64, DateTime<Utc>)>, // name, duration, end_time
     selected_instance_id: Option<String>,
+    selected_instance_name: String,
+    sidebar_toggle: gtk::ToggleButton,
     list_box: gtk::ListBox,
     history_list_box: gtk::ListBox,
     nav_view: adw::NavigationView,
@@ -52,6 +54,12 @@ pub struct PlaytimeView {
     chart_data: Rc<RefCell<Vec<(NaiveDate, u64)>>>,
     chart_area: gtk::DrawingArea,
     sender: ComponentSender<Self>,
+}
+
+impl PlaytimeView {
+    pub fn sidebar_toggle(&self) -> &gtk::ToggleButton {
+        &self.sidebar_toggle
+    }
 }
 
 fn format_duration(seconds: u64) -> String {
@@ -629,117 +637,162 @@ impl SimpleComponent for PlaytimeView {
 
     view! {
         adw::Bin {
-            gtk::Stack {
-                set_vexpand: true,
+            #[local_ref]
+            nav_view_ref -> adw::NavigationView {
+                add = &adw::NavigationPage {
+                    set_tag: Some("overview"),
+                    set_title: "Playtime Analytics",
 
-                add_named[Some("loading")] = &gtk::Box {
-                    set_orientation: gtk::Orientation::Vertical,
-                    set_halign: gtk::Align::Center,
-                    set_valign: gtk::Align::Center,
-                    set_spacing: 16,
-
-                    adw::Spinner {
-                        set_width_request: 64,
-                        set_height_request: 64,
-                    },
-
-                    gtk::Label {
-                        set_label: "Refreshing playtime data...",
-                        set_css_classes: &["dim-label"],
-                    }
-                },
-
-                #[local_ref]
-                add_named[Some("content")] = nav_view_ref -> adw::NavigationView {
-                    add = &adw::NavigationPage {
-                        set_tag: Some("overview"),
-                        set_title: "Playtime Analytics",
+                    #[wrap(Some)]
+                    set_child = &adw::ToolbarView {
+                        add_top_bar = &adw::HeaderBar {
+                            #[local_ref]
+                            pack_start = sidebar_toggle_ref -> gtk::ToggleButton {
+                                set_icon_name: "sidebar-show-symbolic",
+                                set_tooltip_text: Some("Toggle sidebar"),
+                            },
+                            #[wrap(Some)]
+                            set_title_widget = &adw::WindowTitle {
+                                set_title: "Playtime Analytics",
+                            },
+                            pack_end = &gtk::Button {
+                                set_icon_name: "view-refresh-symbolic",
+                                set_tooltip_text: Some("Refresh Playtime data"),
+                                connect_clicked => PlaytimeInput::Refresh,
+                            },
+                        },
 
                         #[wrap(Some)]
-                        set_child = &gtk::ScrolledWindow {
-                            set_hscrollbar_policy: gtk::PolicyType::Never,
+                        set_content = &gtk::Stack {
                             set_vexpand: true,
 
-                            adw::Clamp {
-                                set_maximum_size: 1024,
-                                set_tightening_threshold: 400,
+                            add_named[Some("loading")] = &gtk::Box {
+                                set_orientation: gtk::Orientation::Vertical,
+                                set_halign: gtk::Align::Center,
+                                set_valign: gtk::Align::Center,
+                                set_spacing: 16,
 
-                                #[wrap(Some)]
-                                set_child = &gtk::Box {
-                                    set_orientation: gtk::Orientation::Vertical,
-                                    set_margin_all: 16,
-                                    set_spacing: 16,
+                                adw::Spinner {
+                                    set_width_request: 64,
+                                    set_height_request: 64,
+                                },
 
-                                    // Summary / info card
-                                    gtk::Box {
+                                gtk::Label {
+                                    set_label: "Refreshing playtime data...",
+                                    set_css_classes: &["dim-label"],
+                                }
+                            },
+
+                            add_named[Some("content")] = &gtk::ScrolledWindow {
+                                set_hscrollbar_policy: gtk::PolicyType::Never,
+                                set_vexpand: true,
+
+                                adw::Clamp {
+                                    set_maximum_size: 1024,
+                                    set_tightening_threshold: 400,
+
+                                    #[wrap(Some)]
+                                    set_child = &gtk::Box {
                                         set_orientation: gtk::Orientation::Vertical,
-                                        set_css_classes: &["card"],
+                                        set_margin_all: 16,
+                                        set_spacing: 16,
 
+                                        // Summary / info card
                                         gtk::Box {
-                                            set_orientation: gtk::Orientation::Horizontal,
-                                            set_margin_all: 16,
-                                            set_spacing: 8,
+                                            set_orientation: gtk::Orientation::Vertical,
+                                            set_css_classes: &["card"],
 
                                             gtk::Box {
-                                                set_orientation: gtk::Orientation::Vertical,
-                                                set_hexpand: true,
-                                                set_spacing: 2,
+                                                set_orientation: gtk::Orientation::Horizontal,
+                                                set_margin_all: 16,
+                                                set_spacing: 8,
 
-                                                gtk::Label {
-                                                    set_label: "Total Playtime",
-                                                    set_css_classes: &["heading"],
-                                                    set_halign: gtk::Align::Start,
-                                                },
-                                                gtk::Label {
-                                                    #[watch]
-                                                    set_label: &format_duration(model.total_seconds),
-                                                    set_css_classes: &["title-1", "numeric"],
-                                                    set_halign: gtk::Align::Start,
+                                                gtk::Box {
+                                                    set_orientation: gtk::Orientation::Vertical,
+                                                    set_hexpand: true,
+                                                    set_spacing: 2,
+
+                                                    gtk::Label {
+                                                        set_label: "Total Playtime",
+                                                        set_css_classes: &["heading"],
+                                                        set_halign: gtk::Align::Start,
+                                                    },
+                                                    gtk::Label {
+                                                        #[watch]
+                                                        set_label: &format_duration(model.total_seconds),
+                                                        set_css_classes: &["title-1", "numeric"],
+                                                        set_halign: gtk::Align::Start,
+                                                    },
                                                 },
                                             },
                                         },
-                                    },
 
-                                    // History list
-                                    gtk::Label {
-                                        set_label: "Recent Activity",
-                                        set_css_classes: &["heading"],
-                                        set_halign: gtk::Align::Start,
-                                        set_margin_start: 4,
-                                        set_margin_top: 8,
-                                    },
+                                        // History list
+                                        gtk::Label {
+                                            set_label: "Recent Activity",
+                                            set_css_classes: &["heading"],
+                                            set_halign: gtk::Align::Start,
+                                            set_margin_start: 4,
+                                            set_margin_top: 8,
+                                        },
 
-                                    #[local_ref]
-                                    history_list_box_ref -> gtk::ListBox {
-                                        set_css_classes: &["boxed-list"],
-                                        set_selection_mode: gtk::SelectionMode::None,
-                                    },
+                                        #[local_ref]
+                                        history_list_box_ref -> gtk::ListBox {
+                                            set_css_classes: &["boxed-list"],
+                                            set_selection_mode: gtk::SelectionMode::None,
+                                        },
 
-                                    // Instance list
-                                    gtk::Label {
-                                        set_label: "All Instances",
-                                        set_css_classes: &["heading"],
-                                        set_halign: gtk::Align::Start,
-                                        set_margin_start: 4,
-                                        set_margin_top: 8,
-                                    },
+                                        // Instance list
+                                        gtk::Label {
+                                            set_label: "All Instances",
+                                            set_css_classes: &["heading"],
+                                            set_halign: gtk::Align::Start,
+                                            set_margin_start: 4,
+                                            set_margin_top: 8,
+                                        },
 
-                                    #[local_ref]
-                                    list_box_ref -> gtk::ListBox {
-                                        set_css_classes: &["boxed-list"],
-                                        set_selection_mode: gtk::SelectionMode::None,
-                                    }
+                                        #[local_ref]
+                                        list_box_ref -> gtk::ListBox {
+                                            set_css_classes: &["boxed-list"],
+                                            set_selection_mode: gtk::SelectionMode::None,
+                                        }
+                                    },
                                 },
                             },
+
+                            // Must come after add_named so children exist on first render
+                            #[watch]
+                            set_visible_child_name: if model.loading { "loading" } else { "content" },
                         },
                     },
+                },
 
-                    add = &adw::NavigationPage {
-                        set_tag: Some("details"),
-                        set_title: "Instance Details",
+                add = &adw::NavigationPage {
+                    set_tag: Some("details"),
+                    #[watch]
+                    set_title: if model.selected_instance_name.is_empty() {
+                        "Instance Details"
+                    } else {
+                        &model.selected_instance_name
+                    },
+
+                    #[wrap(Some)]
+                    set_child = &adw::ToolbarView {
+                        add_top_bar = &adw::HeaderBar {
+                            #[wrap(Some)]
+                            set_title_widget = &adw::WindowTitle {
+                                #[watch]
+                                set_title: if model.selected_instance_name.is_empty() {
+                                    "Instance Details"
+                                } else {
+                                    &model.selected_instance_name
+                                },
+                                set_subtitle: "Playtime Details",
+                            },
+                        },
 
                         #[wrap(Some)]
-                        set_child = &gtk::ScrolledWindow {
+                        set_content = &gtk::ScrolledWindow {
                             set_hscrollbar_policy: gtk::PolicyType::Never,
                             set_vexpand: true,
 
@@ -758,10 +811,6 @@ impl SimpleComponent for PlaytimeView {
                         },
                     },
                 },
-
-                // Must come after add_named so children exist on first render
-                #[watch]
-                set_visible_child_name: if model.loading { "loading" } else { "content" },
             },
         }
     }
@@ -780,6 +829,7 @@ impl SimpleComponent for PlaytimeView {
         list_box.set_selection_mode(gtk::SelectionMode::None);
 
         let nav_view = adw::NavigationView::new();
+        let sidebar_toggle = gtk::ToggleButton::new();
         let detail_content = gtk::Box::new(gtk::Orientation::Vertical, 16);
         detail_content.set_margin_top(16);
         detail_content.set_margin_bottom(16);
@@ -810,6 +860,8 @@ impl SimpleComponent for PlaytimeView {
             instance_data: Vec::new(),
             recent_sessions: Vec::new(),
             selected_instance_id: None,
+            selected_instance_name: String::new(),
+            sidebar_toggle,
             list_box,
             history_list_box,
             nav_view,
@@ -823,6 +875,7 @@ impl SimpleComponent for PlaytimeView {
         let history_list_box_ref = &model.history_list_box;
         let nav_view_ref = &model.nav_view;
         let detail_content_ref = &model.detail_content;
+        let sidebar_toggle_ref = &model.sidebar_toggle;
 
         let widgets = view_output!();
 
@@ -908,10 +961,12 @@ impl SimpleComponent for PlaytimeView {
                         .find(|e| e.id == selected_id)
                         .cloned()
                     {
+                        self.selected_instance_name = entry.name.clone();
                         self.rebuild_details(&entry);
                         let _ = sender.output(PlaytimeOutput::SubpageChanged(Some(entry.name)));
                     } else {
                         self.selected_instance_id = None;
+                        self.selected_instance_name.clear();
                         self.nav_view.pop_to_tag("overview");
                         let _ = sender.output(PlaytimeOutput::SubpageChanged(None));
                     }
@@ -933,6 +988,7 @@ impl SimpleComponent for PlaytimeView {
             PlaytimeInput::OpenDetails(id) => {
                 if let Some(entry) = self.instance_data.iter().find(|e| e.id == id).cloned() {
                     self.selected_instance_id = Some(entry.id.clone());
+                    self.selected_instance_name = entry.name.clone();
                     self.rebuild_details(&entry);
                     if self
                         .nav_view
@@ -957,10 +1013,12 @@ impl SimpleComponent for PlaytimeView {
                     self.nav_view.pop_to_tag("overview");
                 }
                 self.selected_instance_id = None;
+                self.selected_instance_name.clear();
                 let _ = sender.output(PlaytimeOutput::SubpageChanged(None));
             }
             PlaytimeInput::PoppedDetails => {
                 self.selected_instance_id = None;
+                self.selected_instance_name.clear();
                 let _ = sender.output(PlaytimeOutput::SubpageChanged(None));
             }
         }

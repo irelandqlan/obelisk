@@ -85,7 +85,6 @@ pub enum AppMsg {
     /// Apply a specific icon file to an instance (e.g. from recents).
     ApplyIconPath(usize, PathBuf),
 
-    ToggleDiscoverSearch,
     DiscoverSearchChanged(String),
     RefreshDiscover,
 
@@ -96,6 +95,8 @@ pub enum AppMsg {
     OverviewBack,
     GoBack,
     ShowOverview,
+    InstancePagePopped,
+    GroupPagePopped,
     ToggleSidebar,
     CreateGroupRequest,
     ConfirmCreateGroup(String),
