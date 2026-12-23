@@ -90,11 +90,6 @@ impl SimpleComponent for SidebarList {
 
 impl SidebarList {
     fn rebuild_list(&mut self, sender: &ComponentSender<Self>) {
-        while let Some(child) = self.list_box.first_child() {
-            self.list_box.remove(&child);
-        }
-        self.rows.clear();
-
         // 1. Navigation Group
         let library_row =
             self.create_nav_row(SidebarPage::Library, "My Library", "folder-open-symbolic");
