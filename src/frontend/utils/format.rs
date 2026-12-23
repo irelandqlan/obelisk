@@ -74,6 +74,26 @@ pub fn format_timestamp(ms: i64) -> String {
     }
 }
 
+/// Formats an RFC 3339 timestamp string into a compact relative age (e.g. "2d ago", "3mo ago").
+pub fn format_relative_iso(iso: &str) -> Option<String> {
+    let dt = chrono::DateTime::parse_from_rfc3339(iso).ok()?;
+    let now = chrono::Utc::now();
+    let secs = (now - dt.with_timezone(&chrono::Utc)).num_seconds().max(0);
+    let label = if secs < 3600 {
+        let mins = (secs / 60).max(1);
+        format!("{}m ago", mins)
+    } else if secs < 86_400 {
+        format!("{}h ago", secs / 3600)
+    } else if secs < 86_400 * 30 {
+        format!("{}d ago", secs / 86_400)
+    } else if secs < 86_400 * 365 {
+        format!("{}mo ago", (secs / (86_400 * 30)).max(1))
+    } else {
+        format!("{}y ago", (secs / (86_400 * 365)).max(1))
+    };
+    Some(label)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -103,5 +123,12 @@ mod tests {
     #[test]
     fn test_escape_pango() {
         assert_eq!(escape_pango("Hello <World> & Co"), "Hello &lt;World&gt; &amp; Co");
+    }
+
+    #[test]
+    fn test_format_relative_iso() {
+        assert!(format_relative_iso("not-a-date").is_none());
+        let two_days_ago = (chrono::Utc::now() - chrono::Duration::days(2)).to_rfc3339();
+        assert_eq!(format_relative_iso(&two_days_ago).as_deref(), Some("2d ago"));
     }
 }
