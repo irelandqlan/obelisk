@@ -159,6 +159,10 @@ impl AppModel {
             .emit(PlaytimeInput::UpdateData(manager, data));
     }
 
+    pub(crate) fn handle_playtime_subpage_changed(&mut self, title: Option<String>) {
+        self.active_playtime_subpage = title;
+    }
+
     pub(crate) fn handle_toggle_sidebar(&self) {
         let current = self.split_view.shows_sidebar();
         self.split_view.set_show_sidebar(!current);
@@ -264,6 +268,10 @@ impl AppModel {
         } else if self.active_sidebar_page == SidebarPage::Assets {
             if self.active_asset_subpage.is_some() {
                 self.asset_view.emit(AssetInput::ShowCategoriesPage);
+            }
+        } else if self.active_sidebar_page == SidebarPage::Playtime {
+            if self.active_playtime_subpage.is_some() {
+                self.playtime_view.emit(PlaytimeInput::CloseDetails);
             }
         } else if self.active_sidebar_page == SidebarPage::Discover {
             if self.discover_details_open {

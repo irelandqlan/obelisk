@@ -30,7 +30,7 @@ use crate::frontend::views::instance::{
     InstanceConsole, InstanceEditorTab, InstanceSettingsTab, InstanceSummary,
 };
 use crate::frontend::views::library::{LayoutMode, OverviewGrid};
-use crate::frontend::views::playtime::PlaytimeView;
+use crate::frontend::views::playtime::{PlaytimeOutput, PlaytimeView};
 use crate::frontend::views::settings::{SettingsDialog, SettingsOutput};
 use crate::frontend::views::sidebar::{SidebarList, SidebarPage};
 use adw::prelude::*;
@@ -253,7 +253,10 @@ impl SimpleComponent for AppModel {
                                                         "Discover Modpacks"
                                                     },
                                                     SidebarPage::Accounts => "Account Management",
-                                                    SidebarPage::Playtime => "Playtime Analytics",
+                                                    SidebarPage::Playtime => match &model.active_playtime_subpage {
+                                                        Some(title) => title.as_str(),
+                                                        None => "Playtime Analytics",
+                                                    },
                                                     SidebarPage::Assets => match &model.active_asset_subpage {
                                                         Some(sub) => sub.as_str(),
                                                         None => "Asset Manager",
@@ -279,7 +282,10 @@ impl SimpleComponent for AppModel {
                                                         "Modrinth & External Catalog"
                                                     },
                                                     SidebarPage::Accounts => "Microsoft & Local Profiles",
-                                                    SidebarPage::Playtime => "Gameplay Statistics & History",
+                                                    SidebarPage::Playtime => match &model.active_playtime_subpage {
+                                                        Some(_) => "Playtime Details",
+                                                        None => "Gameplay Statistics & History",
+                                                    },
                                                     SidebarPage::Assets => match &model.active_asset_subpage {
                                                         Some(_) => "Asset Manager",
                                                         None => "Shared & Local Content Storage",
@@ -310,7 +316,7 @@ impl SimpleComponent for AppModel {
 
                                     pack_start = &gtk::Button {
                                         #[watch]
-                                        set_visible: model.active_sidebar_page == SidebarPage::InstanceDetails || (model.active_sidebar_page == SidebarPage::Assets && model.active_asset_subpage.is_some()) || (model.active_sidebar_page == SidebarPage::Discover && model.discover_details_open) || (model.active_sidebar_page == SidebarPage::Library && model.current_folder.is_some()),
+                                        set_visible: model.active_sidebar_page == SidebarPage::InstanceDetails || (model.active_sidebar_page == SidebarPage::Assets && model.active_asset_subpage.is_some()) || (model.active_sidebar_page == SidebarPage::Playtime && model.active_playtime_subpage.is_some()) || (model.active_sidebar_page == SidebarPage::Discover && model.discover_details_open) || (model.active_sidebar_page == SidebarPage::Library && model.current_folder.is_some()),
                                         set_icon_name: "go-previous-symbolic",
                                         set_tooltip_text: Some("Go back"),
                                         connect_clicked => AppMsg::GoBack,
@@ -353,7 +359,7 @@ impl SimpleComponent for AppModel {
 
                                     pack_end = &gtk::Button {
                                         #[watch]
-                                        set_visible: model.active_sidebar_page == SidebarPage::Playtime,
+                                        set_visible: model.active_sidebar_page == SidebarPage::Playtime && model.active_playtime_subpage.is_none(),
                                         set_icon_name: "view-refresh-symbolic",
                                         set_tooltip_text: Some("Refresh Playtime data"),
                                         connect_clicked => AppMsg::RefreshPlaytime,
@@ -877,8 +883,8 @@ impl SimpleComponent for AppModel {
         let playtime_view = PlaytimeView::builder().launch(()).forward(
             sender.input_sender(),
             |output| match output {
-                AppMsg::RefreshPlaytime => AppMsg::RefreshPlaytime,
-                _ => AppMsg::RefreshPlaytime,
+                PlaytimeOutput::Refresh => AppMsg::RefreshPlaytime,
+                PlaytimeOutput::SubpageChanged(title) => AppMsg::PlaytimeSubpageChanged(title),
             },
         );
 
@@ -1053,6 +1059,7 @@ impl SimpleComponent for AppModel {
             verifying_loading: false,
             installing_modpack: false,
             active_asset_subpage: None,
+            active_playtime_subpage: None,
             discover_search_bar: gtk::SearchBar::new(),
             discover_search_query: String::new(),
             discover_details_open: false,
@@ -1240,6 +1247,9 @@ impl SimpleComponent for AppModel {
             AppMsg::RefreshPlaytime => self.handle_refresh_playtime(&sender),
             AppMsg::PlaytimeDataReady(manager, data) => {
                 self.handle_playtime_data_ready(manager, data)
+            }
+            AppMsg::PlaytimeSubpageChanged(title) => {
+                self.handle_playtime_subpage_changed(title)
             }
             AppMsg::ConfigUpdated(new_config) => self.handle_config_updated(&sender, new_config),
             AppMsg::SetRedactConsoleLogs(enabled) => {

@@ -1,8 +1,10 @@
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration, Local, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::PathBuf;
+
+const MAX_DAILY_ACTIVITY_DAYS: i64 = 365;
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct PlaySession {
@@ -21,6 +23,20 @@ pub struct InstancePlaytimeData {
     pub last_played: Option<DateTime<Utc>>,
     #[serde(default)]
     pub first_played: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub longest_session: u64,
+    #[serde(default)]
+    pub last_session_duration: u64,
+    /// Map of local calendar date (`YYYY-MM-DD`) to seconds played, pruned to the last 365 days.
+    #[serde(default)]
+    pub daily_activity: BTreeMap<String, u64>,
+}
+
+fn prune_daily_activity(map: &mut BTreeMap<String, u64>, today: NaiveDate) {
+    let cutoff = (today - Duration::days(MAX_DAILY_ACTIVITY_DAYS - 1))
+        .format("%Y-%m-%d")
+        .to_string();
+    map.retain(|date, _| date.as_str() >= cutoff.as_str());
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -52,6 +68,12 @@ impl PlaytimeManager {
     }
 
     fn legacy_launcher_file_path() -> PathBuf {
+        if let Some(base) = directories::BaseDirs::new() {
+            return base
+                .config_dir()
+                .join("obelisk-launcher")
+                .join("playtime.json");
+        }
         let mut path = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".to_string()));
         path.push(".config");
         path.push("obelisk-launcher");
@@ -60,6 +82,12 @@ impl PlaytimeManager {
     }
 
     fn legacy_file_path() -> PathBuf {
+        if let Some(base) = directories::BaseDirs::new() {
+            return base
+                .config_dir()
+                .join("minecraft-manager")
+                .join("playtime.json");
+        }
         let mut path = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".to_string()));
         path.push(".config");
         path.push("minecraft-manager");
@@ -68,12 +96,6 @@ impl PlaytimeManager {
     }
 
     fn migrate_from_value(value: serde_json::Value) -> Self {
-        if let Some(base) = directories::BaseDirs::new() {
-            return base
-                .config_dir()
-                .join("obelisk-launcher")
-                .join("playtime.json");
-        }
         let mut instances = HashMap::new();
         
         let legacy_playtime = value.get("instance_playtime").and_then(|v| v.as_object());
@@ -82,12 +104,6 @@ impl PlaytimeManager {
 
         let mut sessions = Vec::new();
         if let Some(arr) = legacy_sessions_val {
-        if let Some(base) = directories::BaseDirs::new() {
-            return base
-                .config_dir()
-                .join("minecraft-manager")
-                .join("playtime.json");
-        }
             for item in arr {
                 if let Ok(sess) = serde_json::from_value::<PlaySession>(item.clone()) {
                     sessions.push(sess);
@@ -125,6 +141,27 @@ impl PlaytimeManager {
                     let last_played = instance_sessions.iter().map(|s| s.end_time).max();
                     let first_played = instance_sessions.iter().map(|s| s.start_time).min();
                     let session_count = instance_sessions.len();
+                    let longest_session = instance_sessions
+                        .iter()
+                        .map(|s| s.duration_seconds)
+                        .max()
+                        .unwrap_or(0);
+                    let last_session_duration = instance_sessions
+                        .iter()
+                        .max_by_key(|s| s.end_time)
+                        .map(|s| s.duration_seconds)
+                        .unwrap_or(0);
+                    let mut daily_activity = BTreeMap::new();
+                    let today = Local::now().date_naive();
+                    for s in &instance_sessions {
+                        let date_key = s
+                            .end_time
+                            .with_timezone(&Local)
+                            .format("%Y-%m-%d")
+                            .to_string();
+                        *daily_activity.entry(date_key).or_insert(0) += s.duration_seconds;
+                    }
+                    prune_daily_activity(&mut daily_activity, today);
 
                     instances.insert(
                         id.clone(),
@@ -134,6 +171,9 @@ impl PlaytimeManager {
                             session_count,
                             last_played,
                             first_played,
+                            longest_session,
+                            last_session_duration,
+                            daily_activity,
                         },
                     );
                 }
@@ -249,10 +289,17 @@ impl PlaytimeManager {
                 session_count: 0,
                 last_played: None,
                 first_played: None,
+                longest_session: 0,
+                last_session_duration: 0,
+                daily_activity: BTreeMap::new(),
             });
 
         entry.playtime += session.duration_seconds;
         entry.session_count += 1;
+        let is_newest = entry
+            .last_played
+            .map(|lp| session.end_time >= lp)
+            .unwrap_or(true);
         entry.last_played = Some(
             entry
                 .last_played
@@ -262,6 +309,15 @@ impl PlaytimeManager {
         if entry.first_played.is_none() {
             entry.first_played = Some(session.start_time);
         }
+        entry.longest_session = entry.longest_session.max(session.duration_seconds);
+        if is_newest {
+            entry.last_session_duration = session.duration_seconds;
+        }
+        let session_date = session.end_time.with_timezone(&Local).date_naive();
+        let date_key = session_date.format("%Y-%m-%d").to_string();
+        *entry.daily_activity.entry(date_key).or_insert(0) += session.duration_seconds;
+        let today = Local::now().date_naive().max(session_date);
+        prune_daily_activity(&mut entry.daily_activity, today);
 
         self.sessions.push(session);
         // Cap global sessions to previous 5
@@ -299,6 +355,9 @@ impl PlaytimeManager {
                     session_count: 0,
                     last_played: None,
                     first_played: None,
+                    longest_session: 0,
+                    last_session_duration: 0,
+                    daily_activity: BTreeMap::new(),
                 }
             });
 
@@ -310,6 +369,15 @@ impl PlaytimeManager {
             if entry.playtime == 0 && inst.total_time_played > 0 {
                 entry.playtime = inst.total_time_played;
                 changed = true;
+            }
+
+            if entry.last_played.is_none() {
+                if let Some(ts) = inst.last_launched {
+                    if let Some(dt) = DateTime::from_timestamp(ts as i64, 0) {
+                        entry.last_played = Some(dt);
+                        changed = true;
+                    }
+                }
             }
         }
 
