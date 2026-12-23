@@ -34,9 +34,6 @@ I'm not sure exactly how many users would use the CLI for any kind of instance m
 ### Skin management
 Currently you're not able to switch skins from inside the launcher (capes, however, yes.). Definitely something planned to make it full-featured.
 
-### Log redaction
-Should probably implement something to keep client IDs/other sensitive info out of launcher logs.
-
 ## Ongoing
 
 - **Stability & Polish**: Fixing edge cases in instance management, mod loader installation, and Flatpak filesystem handling.
