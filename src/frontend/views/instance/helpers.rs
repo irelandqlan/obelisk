@@ -19,23 +19,6 @@ pub enum ContextMenuOutput {
     CreateGroup,
 }
 
-/// Build a flat menu button without icon.
-pub fn build_flat_menu_button(label: &str) -> gtk::Button {
-    let btn = gtk::Button::builder()
-        .has_frame(false)
-        .css_classes(vec!["flat", "menu-btn"])
-        .build();
-    let lbl = gtk::Label::builder()
-        .label(label)
-        .hexpand(true)
-        .halign(gtk::Align::Start)
-        .margin_start(2)
-        .margin_end(8)
-        .build();
-    btn.set_child(Some(&lbl));
-    btn
-}
-
 pub fn create_instance_popover(
     flat_idx: usize,
     _inst: &Instance,
@@ -68,10 +51,7 @@ pub fn create_instance_popover(
 
     // Delete Section
     let delete_section = gtk::gio::Menu::new();
-    let delete_item = gtk::gio::MenuItem::new(None, None);
-    use relm4::gtk::glib::prelude::ToVariant;
-    delete_item.set_attribute_value("custom", Some(&"delete-instance-btn".to_variant()));
-    delete_section.append_item(&delete_item);
+    delete_section.append(Some("Delete"), Some("pop.delete"));
     menu.append_section(None, &delete_section);
 
     let popover = gtk::PopoverMenu::from_model(Some(&menu));
@@ -80,18 +60,6 @@ pub fn create_instance_popover(
     if let Some(p) = parent {
         popover.set_parent(p);
     }
-
-    let delete_btn = build_flat_menu_button("Delete");
-    delete_btn.add_css_class("destructive-action");
-    {
-        let s = sender.clone();
-        let pop = popover.clone();
-        delete_btn.connect_clicked(move |_| {
-            pop.popdown();
-            s(ContextMenuOutput::DeleteInstance(flat_idx));
-        });
-    }
-    popover.add_child(&delete_btn, "delete-instance-btn");
 
     let action_group = gtk::gio::SimpleActionGroup::new();
 
@@ -125,6 +93,11 @@ pub fn create_instance_popover(
     act.connect_activate(move |_, _| s(ContextMenuOutput::RemoveFromGroup(flat_idx)));
     action_group.add_action(&act);
 
+    let s = sender.clone();
+    let act = gtk::gio::SimpleAction::new("delete", None);
+    act.connect_activate(move |_, _| s(ContextMenuOutput::DeleteInstance(flat_idx)));
+    action_group.add_action(&act);
+
     popover.insert_action_group("pop", Some(&action_group));
     popover.upcast::<gtk::Popover>()
 }
@@ -134,52 +107,39 @@ pub fn create_group_popover(
     sender: impl Fn(ContextMenuOutput) + 'static + Clone,
     parent: Option<&impl IsA<gtk::Widget>>,
 ) -> gtk::Popover {
-    let popover = gtk::Popover::builder()
-        .has_arrow(true)
-        .autohide(true)
-        .build();
+    let menu = gtk::gio::Menu::new();
+
+    let main_section = gtk::gio::Menu::new();
+    main_section.append(Some("Rename Group"), Some("grp.rename"));
+    menu.append_section(None, &main_section);
+
+    let delete_section = gtk::gio::Menu::new();
+    delete_section.append(Some("Delete Group"), Some("grp.delete"));
+    menu.append_section(None, &delete_section);
+
+    let popover = gtk::PopoverMenu::from_model(Some(&menu));
+    popover.set_has_arrow(true);
+
     if let Some(p) = parent {
         popover.set_parent(p);
     }
 
-    let menu_box = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .css_classes(vec!["menu-box"])
-        .width_request(140)
-        .spacing(4)
-        .build();
+    let action_group = gtk::gio::SimpleActionGroup::new();
 
-    // Rename Group
-    let rename_btn = build_flat_menu_button("Rename Group");
-    {
-        let s = sender.clone();
-        let pop = popover.clone();
-        let gn = group_name.clone();
-        rename_btn.connect_clicked(move |_| {
-            pop.popdown();
-            s(ContextMenuOutput::RenameGroup(gn.clone()));
-        });
-    }
-    menu_box.append(&rename_btn);
+    let s = sender.clone();
+    let gn = group_name.clone();
+    let act = gtk::gio::SimpleAction::new("rename", None);
+    act.connect_activate(move |_, _| s(ContextMenuOutput::RenameGroup(gn.clone())));
+    action_group.add_action(&act);
 
-    menu_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+    let s = sender.clone();
+    let gn = group_name;
+    let act = gtk::gio::SimpleAction::new("delete", None);
+    act.connect_activate(move |_, _| s(ContextMenuOutput::DeleteGroup(gn.clone())));
+    action_group.add_action(&act);
 
-    // Delete Group
-    let delete_btn = build_flat_menu_button("Delete Group");
-    delete_btn.add_css_class("destructive-action");
-    {
-        let s = sender.clone();
-        let pop = popover.clone();
-        let gn = group_name.clone();
-        delete_btn.connect_clicked(move |_| {
-            pop.popdown();
-            s(ContextMenuOutput::DeleteGroup(gn.clone()));
-        });
-    }
-    menu_box.append(&delete_btn);
-
-    popover.set_child(Some(&menu_box));
-    popover
+    popover.insert_action_group("grp", Some(&action_group));
+    popover.upcast::<gtk::Popover>()
 }
 
 pub fn create_library_popover(

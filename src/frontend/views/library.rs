@@ -21,6 +21,27 @@ fn loader_css_class(loader: &str) -> &'static str {
     }
 }
 
+fn attach_library_bg_context_menu(
+    widget: &impl IsA<gtk::Widget>,
+    in_group: bool,
+    sender: &ComponentSender<OverviewGrid>,
+) {
+    let gesture = gtk::GestureClick::new();
+    gesture.set_button(3);
+    let s = sender.clone();
+    let target = widget.clone().upcast::<gtk::Widget>();
+    gesture.connect_pressed(move |g, _, x, y| {
+        g.set_state(gtk::EventSequenceState::Claimed);
+        s.input(OverviewInput::ShowLibraryContextMenu(
+            in_group,
+            target.clone(),
+            x,
+            y,
+        ));
+    });
+    widget.add_controller(gesture);
+}
+
 fn build_version_badge(version: &str) -> gtk::Label {
     gtk::Label::builder()
         .label(version)
@@ -74,7 +95,7 @@ pub enum OverviewInput {
     SetSortBy(SortBy),
     SetLoading(bool),
     ClearTextureCache(PathBuf),
-    ShowLibraryContextMenu(Option<String>, f64, f64),
+    ShowLibraryContextMenu(bool, gtk::Widget, f64, f64),
 }
 
 #[derive(Debug)]
@@ -145,6 +166,7 @@ pub struct OverviewGrid {
     sort_by: SortBy,
     loading: bool,
     popovers: std::cell::RefCell<Vec<gtk::Popover>>,
+    bg_popover: std::cell::RefCell<Option<gtk::Popover>>,
     texture_cache: std::cell::RefCell<HashMap<PathBuf, gtk::gdk::Texture>>,
     statuses: HashMap<PathBuf, InstanceStatus>,
 }
@@ -398,6 +420,7 @@ impl SimpleComponent for OverviewGrid {
             sort_by,
             loading: true,
             popovers: std::cell::RefCell::new(Vec::new()),
+            bg_popover: std::cell::RefCell::new(None),
             texture_cache: std::cell::RefCell::new(HashMap::new()),
             statuses: HashMap::new(),
         };
@@ -410,73 +433,36 @@ impl SimpleComponent for OverviewGrid {
         model.group_scrolled = widgets.group_scrolled.clone();
         let model = model;
 
-        let root_click = gtk::GestureClick::new();
-        root_click.set_button(3); // Right click
-        {
-            let s = sender.clone();
-            root_click.connect_pressed(move |gesture, _, x, y| {
-                gesture.set_state(gtk::EventSequenceState::Claimed);
-                s.input(OverviewInput::ShowLibraryContextMenu(None, x, y));
-            });
-        }
-        widgets.root_scrolled.add_controller(root_click);
-
-        let group_click = gtk::GestureClick::new();
-        group_click.set_button(3); // Right click
-        {
-            let s = sender.clone();
-            group_click.connect_pressed(move |gesture, _, x, y| {
-                gesture.set_state(gtk::EventSequenceState::Claimed);
-                s.input(OverviewInput::ShowLibraryContextMenu(Some(String::new()), x, y));
-            });
-        }
-        widgets.group_scrolled.add_controller(group_click);
-
-        let root_empty_click = gtk::GestureClick::new();
-        root_empty_click.set_button(3); // Right click
-        {
-            let s = sender.clone();
-            root_empty_click.connect_pressed(move |gesture, _, x, y| {
-                gesture.set_state(gtk::EventSequenceState::Claimed);
-                s.input(OverviewInput::ShowLibraryContextMenu(None, x, y));
-            });
-        }
-        widgets.root_empty_page.add_controller(root_empty_click);
-
-        let group_empty_click = gtk::GestureClick::new();
-        group_empty_click.set_button(3); // Right click
-        {
-            let s = sender.clone();
-            group_empty_click.connect_pressed(move |gesture, _, x, y| {
-                gesture.set_state(gtk::EventSequenceState::Claimed);
-                s.input(OverviewInput::ShowLibraryContextMenu(Some(String::new()), x, y));
-            });
-        }
-        widgets.group_empty_page.add_controller(group_empty_click);
+        attach_library_bg_context_menu(&widgets.root_scrolled, false, &sender);
+        attach_library_bg_context_menu(&widgets.group_scrolled, true, &sender);
+        attach_library_bg_context_menu(&widgets.root_empty_page, false, &sender);
+        attach_library_bg_context_menu(&widgets.group_empty_page, true, &sender);
 
         ComponentParts { model, widgets }
      }
  
      fn update(&mut self, msg: OverviewInput, sender: ComponentSender<Self>) {
           match msg {
-              OverviewInput::ShowLibraryContextMenu(mut target_group, x, y) => {
-                  if target_group.is_some() {
-                      if let GridView::Group(ref gname) = self.current_view {
-                          target_group = Some(gname.clone());
-                      } else {
-                          target_group = None;
+              OverviewInput::ShowLibraryContextMenu(in_group, source_widget, x, y) => {
+                  if let Some(prev) = self.bg_popover.borrow_mut().take() {
+                      if prev.parent().is_some() {
+                          prev.popdown();
+                          prev.unparent();
                       }
                   }
 
-                  let parent = if target_group.is_some() {
-                      self.group_flow_box.clone().upcast::<gtk::Widget>()
+                  let target_group = if in_group {
+                      match self.current_view {
+                          GridView::Group(ref gname) => Some(gname.clone()),
+                          GridView::Root => None,
+                      }
                   } else {
-                      self.root_flow_box.clone().upcast::<gtk::Widget>()
+                      None
                   };
 
                   let s = sender.clone();
                   let popover = helpers::create_library_popover(
-                      target_group.clone(),
+                      target_group,
                       move |out| {
                           match out {
                               helpers::ContextMenuOutput::AddInstance(tg) => {
@@ -491,19 +477,16 @@ impl SimpleComponent for OverviewGrid {
                               _ => {}
                           }
                       },
-                      Some(&parent),
+                      Some(&source_widget),
                   );
 
-                  // Use the scrolled window as source_widget so that x,y (which
-                  // come from a gesture on the scrolled window) are correctly
-                  // translated into the popover parent's (flow box) coordinate space.
-                  let source = if target_group.is_some() {
-                      self.group_scrolled.upcast_ref::<gtk::Widget>()
-                  } else {
-                      self.root_scrolled.upcast_ref::<gtk::Widget>()
-                  };
-                  crate::frontend::utils::configure_and_show_popover(&popover, source, x, y);
-                  self.popovers.borrow_mut().push(popover);
+                  crate::frontend::utils::configure_and_show_popover(
+                      &popover,
+                      &source_widget,
+                      x,
+                      y,
+                  );
+                  *self.bg_popover.borrow_mut() = Some(popover);
               }
               OverviewInput::Rebuild(instances, groups, statuses) => {
                  self.instances = instances;
@@ -644,6 +627,12 @@ impl OverviewGrid {
     fn rebuild_grid(&self, _sender: &ComponentSender<Self>) {
         for pop in self.popovers.borrow_mut().drain(..) {
             pop.unparent();
+        }
+        if let Some(pop) = self.bg_popover.borrow_mut().take() {
+            if pop.parent().is_some() {
+                pop.popdown();
+                pop.unparent();
+            }
         }
 
         match &self.current_view.clone() {
@@ -1156,43 +1145,7 @@ impl OverviewGrid {
             parent_widget,
         );
 
-        if let Some(mb) = menu_btn {
-            mb.set_popover(Some(&popover));
-        }
-
-        let click_gesture = gtk::GestureClick::new();
-        click_gesture.set_button(3); // Right click
-        {
-            let pop = popover.clone();
-            let w_ref = widget.clone();
-            pop.connect_map(move |_| {
-                w_ref.add_css_class("menu-open");
-            });
-            let w_ref2 = widget.clone();
-            pop.connect_closed(move |p| {
-                w_ref2.remove_css_class("menu-open");
-                p.set_pointing_to(None);
-            });
-
-            let w_ref3 = widget.clone();
-            let mb_clone = menu_btn.cloned();
-            click_gesture.connect_pressed(move |gesture, _, x, y| {
-                gesture.set_state(gtk::EventSequenceState::Claimed);
-
-                if let Some(mb) = &mb_clone {
-                    if let Some(pt) =
-                        w_ref3.compute_point(mb, &gtk::graphene::Point::new(x as f32, y as f32))
-                    {
-                        crate::frontend::utils::configure_and_show_popover(&pop, mb, pt.x() as f64, pt.y() as f64);
-                    }
-                } else {
-                    let parent = w_ref3.upcast_ref::<gtk::Widget>();
-                    crate::frontend::utils::configure_and_show_popover(&pop, parent, x, y);
-                }
-            });
-        }
-        widget.add_controller(click_gesture);
-        self.popovers.borrow_mut().push(popover);
+        self.wire_context_menu_popover(widget, menu_btn, popover);
     }
 
     fn attach_group_context_menu(
@@ -1225,41 +1178,60 @@ impl OverviewGrid {
             parent_widget,
         );
 
+        self.wire_context_menu_popover(widget, menu_btn, popover);
+    }
+
+    fn wire_context_menu_popover(
+        &self,
+        widget: &impl IsA<gtk::Widget>,
+        menu_btn: Option<&gtk::MenuButton>,
+        popover: gtk::Popover,
+    ) {
         if let Some(mb) = menu_btn {
             mb.set_popover(Some(&popover));
         }
 
         let click_gesture = gtk::GestureClick::new();
         click_gesture.set_button(3); // Right click
-        {
-            let pop = popover.clone();
-            let w_ref = widget.clone();
-            pop.connect_map(move |_| {
-                w_ref.add_css_class("menu-open");
-            });
-            let w_ref2 = widget.clone();
-            pop.connect_closed(move |p| {
-                w_ref2.remove_css_class("menu-open");
-                p.set_pointing_to(None);
-            });
 
-            let w_ref3 = widget.clone();
-            let mb_clone = menu_btn.cloned();
-            click_gesture.connect_pressed(move |gesture, _, x, y| {
-                gesture.set_state(gtk::EventSequenceState::Claimed);
+        let w_open = widget.clone();
+        popover.connect_map(move |_| {
+            w_open.add_css_class("menu-open");
+        });
+        let has_menu_btn = menu_btn.is_some();
+        let w_closed = widget.clone();
+        popover.connect_closed(move |p| {
+            w_closed.remove_css_class("menu-open");
+            p.set_pointing_to(None);
+            if has_menu_btn {
+                p.set_has_arrow(true);
+                p.set_halign(gtk::Align::Fill);
+                p.set_position(gtk::PositionType::Bottom);
+            }
+        });
 
-                if let Some(mb) = &mb_clone {
-                    if let Some(pt) =
-                        w_ref3.compute_point(mb, &gtk::graphene::Point::new(x as f32, y as f32))
-                    {
-                        crate::frontend::utils::configure_and_show_popover(&pop, mb, pt.x() as f64, pt.y() as f64);
-                    }
-                } else {
-                    let parent = w_ref3.upcast_ref::<gtk::Widget>();
-                    crate::frontend::utils::configure_and_show_popover(&pop, parent, x, y);
+        let pop = popover.clone();
+        let w_ref = widget.clone();
+        let mb_clone = menu_btn.cloned();
+        click_gesture.connect_pressed(move |gesture, _, x, y| {
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+
+            if let Some(mb) = &mb_clone {
+                if let Some(pt) =
+                    w_ref.compute_point(mb, &gtk::graphene::Point::new(x as f32, y as f32))
+                {
+                    crate::frontend::utils::configure_and_show_popover(
+                        &pop,
+                        mb,
+                        pt.x() as f64,
+                        pt.y() as f64,
+                    );
                 }
-            });
-        }
+            } else {
+                let parent = w_ref.upcast_ref::<gtk::Widget>();
+                crate::frontend::utils::configure_and_show_popover(&pop, parent, x, y);
+            }
+        });
         widget.add_controller(click_gesture);
         self.popovers.borrow_mut().push(popover);
     }

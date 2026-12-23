@@ -1044,6 +1044,14 @@ impl SimpleComponent for InstanceEditorDialog {
             });
         }
 
+        // Prevent opening a context menu from triggering background scroll-to-focus jumps.
+        if let Some(viewport) = sidebar_scroll
+            .child()
+            .and_downcast::<gtk::Viewport>()
+        {
+            viewport.set_scroll_to_focus(false);
+        }
+
         // --- Single right-click controller on the ListBox (preserves multi-selection) ---
         {
             let rclick = gtk::GestureClick::builder()
@@ -1394,12 +1402,9 @@ impl SimpleComponent for InstanceEditorDialog {
                     EditorType::ShaderPacks => EditorOutput::RemoveShaderPacks(ids.clone()),
                     EditorType::Worlds => EditorOutput::RemoveWorlds(ids.clone()),
                 };
-                let sender_clone = sender.clone();
-                gtk::glib::idle_add_local_once(move || {
-                    if let Err(e) = sender_clone.output(output) {
-                        eprintln!("Failed to send EditorOutput: {:?}", e);
-                    }
-                });
+                if let Err(e) = sender.output(output) {
+                    eprintln!("Failed to send EditorOutput: {:?}", e);
+                }
 
                 // Clear focused state before modifying the list
                 self.focused_index = None;
@@ -1610,15 +1615,10 @@ impl SimpleComponent for InstanceEditorDialog {
                 let Some(&index) = self.visible_indices.get(visible_idx) else {
                     return;
                 };
-                let popover = &self.context_menu;
-                if popover.parent().is_some() {
-                    popover.popdown();
-                    popover.unparent();
+                if self.context_menu.parent().is_some() {
+                    self.context_menu.popdown();
+                    self.context_menu.unparent();
                 }
-
-                let menu = gtk::gio::Menu::new();
-                let action_group = gtk::gio::SimpleActionGroup::new();
-                let s_clone = sender.input_sender().clone();
 
                 let checked_indices: Vec<usize> = self
                     .items
@@ -1628,172 +1628,95 @@ impl SimpleComponent for InstanceEditorDialog {
                     .map(|(idx, _)| idx)
                     .collect();
 
+                let is_multi = checked_indices.len() > 1;
                 let is_mods = matches!(self.editor_type, EditorType::Mods);
                 let is_components = matches!(self.editor_type, EditorType::Components);
                 let is_world = matches!(self.editor_type, EditorType::Worlds);
 
-                if checked_indices.len() > 1 {
-                    // MULTI-SELECT MENU
-                    let section1 = gtk::gio::Menu::new();
+                let menu = gtk::gio::Menu::new();
+                let action_group = gtk::gio::SimpleActionGroup::new();
+                let s_clone = sender.input_sender().clone();
 
+                let add_action = |section: &gtk::gio::Menu,
+                                  label: &str,
+                                  action_name: &str,
+                                  msg: EditorInput| {
+                    let detailed = format!("menu.{}", action_name);
+                    section.append(Some(label), Some(&detailed));
+                    let s = s_clone.clone();
+                    let act = gtk::gio::SimpleAction::new(action_name, None);
+                    act.connect_activate(move |_, _| {
+                        s.send(match &msg {
+                            EditorInput::SetSelectedModsEnabled(b) => EditorInput::SetSelectedModsEnabled(*b),
+                            EditorInput::MoveSelectedRequest => EditorInput::MoveSelectedRequest,
+                            EditorInput::CopySelectedRequest => EditorInput::CopySelectedRequest,
+                            EditorInput::RemoveSelected => EditorInput::RemoveSelected,
+                            EditorInput::RenameWorldRequest(i) => EditorInput::RenameWorldRequest(*i),
+                            EditorInput::ToggleModEnabled(i) => EditorInput::ToggleModEnabled(*i),
+                            EditorInput::MoveItemRequest(i) => EditorInput::MoveItemRequest(*i),
+                            EditorInput::CopyItemRequest(i) => EditorInput::CopyItemRequest(*i),
+                            EditorInput::RemoveRequest(i) => EditorInput::RemoveRequest(*i),
+                            _ => EditorInput::SelectAll,
+                        })
+                        .ok();
+                    });
+                    action_group.add_action(&act);
+                };
+
+                let section1 = gtk::gio::Menu::new();
+
+                if is_multi {
                     if is_mods {
-                        let any_disabled = checked_indices.iter().any(|&idx| !self.items[idx].enabled);
-                        let any_enabled = checked_indices.iter().any(|&idx| self.items[idx].enabled);
-
-                        if any_disabled {
-                            section1.append(Some("Enable Selected"), Some("menu.enable_selected"));
-                            let s = s_clone.clone();
-                            let act = gtk::gio::SimpleAction::new("enable_selected", None);
-                            act.connect_activate(move |_, _| {
-                                s.send(EditorInput::SetSelectedModsEnabled(true)).ok();
-                            });
-                            action_group.add_action(&act);
+                        if checked_indices.iter().any(|&idx| !self.items[idx].enabled) {
+                            add_action(&section1, "Enable Selected", "enable_selected", EditorInput::SetSelectedModsEnabled(true));
                         }
-                        if any_enabled {
-                            section1.append(Some("Disable Selected"), Some("menu.disable_selected"));
-                            let s = s_clone.clone();
-                            let act = gtk::gio::SimpleAction::new("disable_selected", None);
-                            act.connect_activate(move |_, _| {
-                                s.send(EditorInput::SetSelectedModsEnabled(false)).ok();
-                            });
-                            action_group.add_action(&act);
+                        if checked_indices.iter().any(|&idx| self.items[idx].enabled) {
+                            add_action(&section1, "Disable Selected", "disable_selected", EditorInput::SetSelectedModsEnabled(false));
                         }
                     }
-
-                    // Move submenu
                     if !is_components {
-                        let move_submenu = gtk::gio::Menu::new();
-
-                        move_submenu.append(Some("Send to…"), Some("menu.send_selected"));
-                        let s = s_clone.clone();
-                        let act = gtk::gio::SimpleAction::new("send_selected", None);
-                        act.connect_activate(move |_, _| {
-                            s.send(EditorInput::MoveSelectedRequest).ok();
-                        });
-                        action_group.add_action(&act);
-
-                        move_submenu.append(Some("Copy to…"), Some("menu.copy_selected"));
-                        let s = s_clone.clone();
-                        let act = gtk::gio::SimpleAction::new("copy_selected", None);
-                        act.connect_activate(move |_, _| {
-                            s.send(EditorInput::CopySelectedRequest).ok();
-                        });
-                        action_group.add_action(&act);
-
-                        section1.append_submenu(Some("Move"), &move_submenu);
-                    }
-
-                    if section1.n_items() > 0 {
-                        menu.append_section(None, &section1);
-                    }
-
-                    if !is_components {
-                        let section2 = gtk::gio::Menu::new();
-                        let delete_item = gtk::gio::MenuItem::new(None, None);
-                        use relm4::gtk::glib::prelude::ToVariant;
-                        delete_item.set_attribute_value("custom", Some(&"delete-btn".to_variant()));
-                        section2.append_item(&delete_item);
-                        menu.append_section(None, &section2);
+                        add_action(&section1, "Send to…", "send_selected", EditorInput::MoveSelectedRequest);
+                        add_action(&section1, "Copy to…", "copy_selected", EditorInput::CopySelectedRequest);
                     }
                 } else {
-                    // SINGLE-SELECT MENU
-                    let section1 = gtk::gio::Menu::new();
-
                     if is_world {
-                        section1.append(Some("Rename…"), Some("menu.rename"));
-                        let s = s_clone.clone();
-                        let act = gtk::gio::SimpleAction::new("rename", None);
-                        act.connect_activate(move |_, _| {
-                            s.send(EditorInput::RenameWorldRequest(index)).ok();
-                        });
-                        action_group.add_action(&act);
+                        add_action(&section1, "Rename…", "rename_world", EditorInput::RenameWorldRequest(index));
                     }
-
                     if is_mods {
                         if let Some(item) = self.items.get(index) {
                             let label = if item.enabled { "Disable" } else { "Enable" };
-                            section1.append(Some(label), Some("menu.toggle_enabled"));
-                            let s = s_clone.clone();
-                            let act = gtk::gio::SimpleAction::new("toggle_enabled", None);
-                            act.connect_activate(move |_, _| {
-                                s.send(EditorInput::ToggleModEnabled(index)).ok();
-                            });
-                            action_group.add_action(&act);
+                            add_action(&section1, label, "toggle_mod", EditorInput::ToggleModEnabled(index));
                         }
                     }
-
-                    // Move submenu
                     if !is_components {
-                        let move_submenu = gtk::gio::Menu::new();
-
-                        move_submenu.append(Some("Send to…"), Some("menu.send"));
-                        let s = s_clone.clone();
-                        let act = gtk::gio::SimpleAction::new("send", None);
-                        act.connect_activate(move |_, _| {
-                            s.send(EditorInput::MoveItemRequest(index)).ok();
-                        });
-                        action_group.add_action(&act);
-
-                        move_submenu.append(Some("Copy to…"), Some("menu.copy"));
-                        let s = s_clone.clone();
-                        let act = gtk::gio::SimpleAction::new("copy", None);
-                        act.connect_activate(move |_, _| {
-                            s.send(EditorInput::CopyItemRequest(index)).ok();
-                        });
-                        action_group.add_action(&act);
-
-                        section1.append_submenu(Some("Move"), &move_submenu);
-                    }
-
-                    if section1.n_items() > 0 {
-                        menu.append_section(None, &section1);
-                    }
-
-                    if !is_components {
-                        let section2 = gtk::gio::Menu::new();
-                        let delete_item = gtk::gio::MenuItem::new(None, None);
-                        use relm4::gtk::glib::prelude::ToVariant;
-                        delete_item.set_attribute_value("custom", Some(&"delete-btn".to_variant()));
-                        section2.append_item(&delete_item);
-                        menu.append_section(None, &section2);
+                        add_action(&section1, "Send to…", "send", EditorInput::MoveItemRequest(index));
+                        add_action(&section1, "Copy to…", "copy", EditorInput::CopyItemRequest(index));
                     }
                 }
 
-                // General section (Select All)
-                let section_all = gtk::gio::Menu::new();
-                section_all.append(Some("Select All"), Some("menu.select_all"));
-                let s = s_clone.clone();
-                let act = gtk::gio::SimpleAction::new("select_all", None);
-                act.connect_activate(move |_, _| {
-                    s.send(EditorInput::SelectAll).ok();
-                });
-                action_group.add_action(&act);
-                menu.append_section(None, &section_all);
+                if section1.n_items() > 0 {
+                    menu.append_section(None, &section1);
+                }
+
+                if !is_components {
+                    let delete_section = gtk::gio::Menu::new();
+                    let del_label = if is_multi { "Remove Selected" } else { "Delete" };
+                    let del_msg = if is_multi {
+                        EditorInput::RemoveSelected
+                    } else {
+                        EditorInput::RemoveRequest(Some(index))
+                    };
+                    add_action(&delete_section, del_label, "delete", del_msg);
+                    menu.append_section(None, &delete_section);
+                }
+
+                let general_section = gtk::gio::Menu::new();
+                add_action(&general_section, "Select All", "select_all", EditorInput::SelectAll);
+                menu.append_section(None, &general_section);
 
                 let popover_menu = gtk::PopoverMenu::from_model(Some(&menu));
                 popover_menu.insert_action_group("menu", Some(&action_group));
-
-                if !is_components {
-                    let is_multi = checked_indices.len() > 1;
-                    let label = if is_multi { "Remove Selected" } else { "Delete" };
-                    let delete_btn =
-                        crate::frontend::views::instance::helpers::build_flat_menu_button(label);
-                    delete_btn.add_css_class("destructive-action");
-
-                    let s = s_clone.clone();
-                    let pop = popover_menu.clone();
-                    delete_btn.connect_clicked(move |_| {
-                        pop.popdown();
-                        if is_multi {
-                            s.send(EditorInput::RemoveSelected).ok();
-                        } else {
-                            s.send(EditorInput::RemoveRequest(Some(index))).ok();
-                        }
-                    });
-                    popover_menu.add_child(&delete_btn, "delete-btn");
-                }
-
-                popover_menu.set_parent(&self.list_box);
+                popover_menu.set_parent(&self.toast_overlay);
                 crate::frontend::utils::configure_and_show_popover(
                     popover_menu.upcast_ref::<gtk::Popover>(),
                     &self.list_box,

@@ -639,6 +639,7 @@ impl SimpleComponent for AppModel {
                                     pack_end = &gtk::MenuButton {
                                         set_icon_name: "list-add-symbolic",
                                         set_tooltip_text: Some("Add instance or group"),
+                                        set_direction: gtk::ArrowType::Up,
                                         #[wrap(Some)]
                                         set_popover: bottom_add_popover = &gtk::Popover {
                                             set_autohide: true,
