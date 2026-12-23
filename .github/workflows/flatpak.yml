@@ -37,11 +37,70 @@ jobs:
           manifest-path: flatpak/io.github.irelandqlan.Obelisk.yaml
           cache-key: flatpak-builder-${{ github.sha }}
 
+      - name: Extract Release Notes from Metainfo
+        id: release_notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          python3 - <<'EOF'
+          import os, xml.etree.ElementTree as ET
+
+          tag = os.environ["GITHUB_REF_NAME"]
+          version = tag.lstrip("v")
+          tree = ET.parse("flatpak/io.github.irelandqlan.Obelisk.metainfo.xml")
+          releases = tree.findall("./releases/release")
+
+          def inline_md(el):
+              parts = [el.text or ""]
+              for child in el:
+                  text = "".join(child.itertext())
+                  if child.tag == "code":
+                      parts.append(f"`{text}`")
+                  elif child.tag == "em":
+                      parts.append(f"*{text}*")
+                  else:
+                      parts.append(text)
+                  parts.append(child.tail or "")
+              return " ".join("".join(parts).split())
+
+          for idx, rel in enumerate(releases):
+              if rel.attrib.get("version") != version:
+                  continue
+              desc = rel.find("description")
+              if desc is None or len(desc) == 0:
+                  break
+              children = list(desc)
+              lines = []
+              for i, child in enumerate(children):
+                  if child.tag == "p":
+                      text = inline_md(child)
+                      if i + 1 < len(children) and children[i + 1].tag == "ul" and len(text) <= 40:
+                          lines.append(f"### {text}")
+                      else:
+                          lines.append(text)
+                          lines.append("")
+                  elif child.tag == "ul":
+                      for li in child.findall("li"):
+                          lines.append(f"- {inline_md(li)}")
+                      lines.append("")
+              if idx + 1 < len(releases):
+                  prev = releases[idx + 1].attrib.get("version")
+                  if prev:
+                      lines.append(f"**Full Changelog**: https://github.com/{os.environ['GITHUB_REPOSITORY']}/compare/v{prev}...{tag}")
+              else:
+                  lines.append(f"**Full Changelog**: https://github.com/{os.environ['GITHUB_REPOSITORY']}/commits/{tag}")
+              with open("release-notes.md", "w", encoding="utf-8") as f:
+                  f.write("\n".join(lines).strip() + "\n")
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+                  out.write("body_path=release-notes.md\n")
+              break
+          EOF
+
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: io.github.irelandqlan.Obelisk.flatpak
+          body_path: ${{ steps.release_notes.outputs.body_path }}
           draft: false
           prerelease: false
         env:

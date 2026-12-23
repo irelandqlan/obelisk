@@ -34,16 +34,200 @@
   </screenshots>
   <content_rating type="oars-1.1" />
   <releases>
-    <release version="0.8.0" date="2026-12-23" />
-    <release version="0.7.1" date="2026-12-18" />
-    <release version="0.7.0" date="2026-12-15" />
-    <release version="0.6.3" date="2026-11-29" />
-    <release version="0.6.2" date="2026-10-18" />
-    <release version="0.6.1" date="2026-10-03">
+    <release version="0.8.0" date="2026-12-23">
+      <url type="details">https://github.com/irelandqlan/obelisk/releases/tag/v0.8.0</url>
       <description>
-        <p>Update application namespace to io.github.irelandqlan.Obelisk, streamline project name to Obelisk, and improve host configuration detection under Flatpak.</p>
+        <p>This release is pretty big, with a lot more visible changes throughout the UI, not just backend.</p>
+        <p>New</p>
+        <ul>
+          <li>Overhauled Discover with Browse sections (Featured, Recently Updated, New Releases, Popular Modpacks), "See All" slide-in pages, paginated search, and sorting/filtering by Minecraft version, loader, and category</li>
+          <li>Added a Playtime details subpage with session insights (total, average, longest, last session, first/last played) and a 30-day activity chart</li>
+          <li>Overhauled mod/modpack description rendering with a rewritten Markdown-to-Pango parser, horizontal rules, balanced markup, and the ability to load external images inside mod/modpack extended descriptions (excluding SVGs for security reasons).</li>
+          <li>Added an "Automatically Load External Images" toggle under Privacy &amp; Security in Settings (off by default)</li>
+          <li>Updated the app icon to replace the creeper emblem with an isometric cube crest</li>
+        </ul>
+        <p>Fixes</p>
+        <ul>
+          <li>Only auto-refresh Microsoft accounts whose tokens are expired or expiring soon, with a 60-second cooldown to avoid hammering auth endpoints</li>
+          <li>Gave Playtime, Assets, Discover, Accounts, and Library/Instance views per-page NavigationView headers, flattened Library navigation, removed redundant header subtitles, and removed crossfade transitions when switching Library views</li>
+          <li>Switched to native PopoverMenu with fixed popover positioning/direction, hid the inactive ToolbarView bottom bar strip, and migrated CSS to modern variables</li>
+          <li>Adjusted the mods/worlds/etc editor popup to use ListBox for selection, improving reliability and adding keyboard accessibility.</li>
+          <li>Cached modpack API responses, preserved author info in Discover, and updated its subtitle</li>
+          <li>Fixed playtime.json to always use Config::get_config_dir() with save error logging, and escaped the ampersand in the Privacy &amp; Security settings group title so it renders properly</li>
+        </ul>
       </description>
     </release>
-    <release version="0.6.0" date="2026-09-24" />
+    <release version="0.7.1" date="2026-12-18">
+      <url type="details">https://github.com/irelandqlan/obelisk/releases/tag/v0.7.1</url>
+      <description>
+        <p>A small release just to adjust first-launch setup and Microsoft sign-in very slightly, Obelisk now has a verified Client ID with Mojang! This means Microsoft OAuth should just work now, with no adjustments.</p>
+        <p>Changes</p>
+        <ul>
+          <li>Added our built-in default Microsoft OAuth Client ID, so whenever it gets approved, it'll be possible to sign-in without any hassle</li>
+          <li>Removed the Client ID step from the first-launch setup wizard</li>
+          <li>Updated launch console log redaction for client IDs slightly</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.7.0" date="2026-12-15">
+      <url type="details">https://github.com/irelandqlan/obelisk/releases/tag/v0.7.0</url>
+      <description>
+        <p>A medium sized release with lots of security improvements and some UI refinements.</p>
+        <p>New</p>
+        <ul>
+          <li>Moved Microsoft OAuth access and refresh tokens to the system keyring via <code>oo7</code> (GNOME Keyring, KWallet, Flatpak Secret Portal) with automatic migration from plaintext <code>config.json</code></li>
+          <li>Added sensitive data redaction to launch console logs with a per-session toggle</li>
+          <li>Added sandbox mode and refined the first-launch setup flow very slightly</li>
+          <li>Added smart toast throttling and high-priority protection so errors and warnings aren't covered by routine toasts</li>
+          <li>Added Import Instance actions to the Library menu and an inline Add Account menu button to the Accounts header</li>
+          <li>Required a Microsoft account for launching/offline play, removed the fallback Azure Client ID, and added EULA, privacy, roadmap, contributing, and GPL-3.0-only metadata</li>
+        </ul>
+        <p>Fixes</p>
+        <ul>
+          <li>Hardened archive extraction, modpack installs, and file operations against path traversal, Zip Slip, and archive bombs (<code>safe_join_relative</code>, <code>safe_join_filename</code>, bounded copies, streaming SHA-1/SHA-512 verification)</li>
+          <li>Enforced HTTPS-only requests globally, added a no-redirect HTTP client for auth endpoints, restricted sensitive files to <code>0600</code> permissions, and escaped untrusted UI markup</li>
+          <li>Fixed a GTK main-thread panic when opening the Microsoft device code verification URL</li>
+          <li>Avoided redundant rescans in Settings, clamped RAM bounds, and normalized Azure Client ID input</li>
+          <li>Removed redundant group chevrons in the Library and fixed accent styling on the account placeholder icon</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.6.3" date="2026-11-29">
+      <url type="details">https://github.com/irelandqlan/obelisk/releases/tag/v0.6.3</url>
+      <description>
+        <p>Nothing big for this release, just fixing breaking changes.</p>
+        <p>Fixes</p>
+        <ul>
+          <li>Changes to launch logic to improve reliability (fixes #2)</li>
+          <li>Redid modpack searchbar state logic (fixes #1)</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.6.2" date="2026-10-18">
+      <url type="details">https://github.com/irelandqlan/obelisk/releases/tag/v0.6.2</url>
+      <description>
+        <p>Another small release.</p>
+        <p>New</p>
+        <ul>
+          <li>Improved flatpak sandbox permission management</li>
+          <li>Added Justfile for development</li>
+          <li>Adjusted about dialogue</li>
+          <li>Performance improvements</li>
+        </ul>
+        <p>Fixes</p>
+        <ul>
+          <li>Console now manages repeating messages and spam, preventing certain edge cases where the launcher would use unreasonable amounts of ram and slow the desktop down.</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.6.1" date="2026-10-03">
+      <url type="details">https://github.com/irelandqlan/obelisk/releases/tag/v0.6.1</url>
+      <description>
+        <p>Much smaller release than the last one.</p>
+        <p>New</p>
+        <ul>
+          <li>Demo mode for screenshots</li>
+          <li>Adjustment to flatpak permissions</li>
+          <li>Testing suites for automated CI/CD</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.6.0" date="2026-09-24">
+      <url type="details">https://github.com/irelandqlan/obelisk/releases/tag/v0.6.0</url>
+      <description>
+        <p>Very very large under the hood changes. Slightly improved parts of the UI, and lots of performance improvements</p>
+        <p>New</p>
+        <ul>
+          <li>Modularized <code>app.rs</code> by splitting the ~5,000-line file into dedicated state, message, and domain handlers (<code>auth</code>, <code>content</code>, <code>downloads</code>, <code>instances</code>, <code>launch</code>, <code>navigation</code>, <code>sharing</code>)</li>
+          <li>Added a bounded Rayon I/O thread pool, a shared connection-pooled HTTP client, in-memory Mojang version caching, and a two-tier memory/disk image cache</li>
+          <li>Parallelized modloader library and modpack file downloads with SHA-1/SHA-512 verification, and added local <code>.mrpack</code> installation through the download queue</li>
+          <li>Added multi-file drag-and-drop support to instance editors (mods, resource packs, shader packs, worlds)</li>
+          <li>Replaced <code>gtk::Stack</code> navigation and the legacy instance sidebar with <code>adw::ViewStack</code>, <code>adw::ViewSwitcher</code>, and <code>adw::ViewSwitcherBar</code>, plus a responsive Library bottom bar</li>
+          <li>Added per-account token refresh, active account status subtitles, and XDG-compliant config/data/cache paths</li>
+        </ul>
+        <p>Fixes</p>
+        <ul>
+          <li>Fixed token refresh flows and UI state sync for Microsoft accounts</li>
+          <li>Hardened ZIP instance import against path traversal (Zip Slip) using <code>enclosed_name()</code> and target-directory checks</li>
+          <li>Fixed multi-file drops and stopped the editor dialog from closing after dropping files</li>
+          <li>Fixed nested scrolling in the Asset Manager by giving categories and details independent scroll containers</li>
+          <li>Switched config saves to timestamped atomic writes to prevent corruption</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.5.9" date="2026-08-03">
+      <url type="details">https://github.com/irelandqlan/obelisk/releases/tag/v0.5.9</url>
+      <description>
+        <p>New</p>
+        <ul>
+          <li>Added <code>AuthProvider</code> traits, typed <code>AuthError</code> handling, system keyring storage for refresh tokens, local avatar caching, and an Account Details dialog</li>
+          <li>Refactored downloads to a trait-based <code>DownloadTask</code> queue and integrated Java runtime downloads/extraction with live status updates</li>
+          <li>Added a download job details dialog showing individual file statuses along with Retry Failed support</li>
+          <li>Redesigned the New Instance dialog and added a multi-step Install Modpack wizard with details, version selection, and review steps</li>
+          <li>Added a universal toast manager targeting the foremost visible <code>adw::ToastOverlay</code> across windows and dialogs</li>
+        </ul>
+        <p>Fixes</p>
+        <ul>
+          <li>Improved Microsoft/Xbox/XSTS validation with clearer errors for expired codes, missing Xbox accounts, child restrictions, and missing licenses</li>
+          <li>Skipped already-downloaded modpack files on retry and wired per-file status into the download queue</li>
+          <li>Added legacy <code>minecraft-manager</code> playtime migration, <code>.json.bak</code> backups on save/corruption, and atomic file writes</li>
+          <li>Updated editor, Java installer, and setup dialogs to use the unified download queue and toast notifications</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.5.7" date="2026-06-09">
+      <url type="details">https://github.com/irelandqlan/obelisk/releases/tag/v0.5.7</url>
+      <description>
+        <p>Starting here the flatpaks have proper versioning (before they were fixed at v0.1.0) for some reason.</p>
+        <p>New</p>
+        <ul>
+          <li>Launch logic updated</li>
+          <li>Performance improvements</li>
+          <li>Java detection further improved</li>
+          <li>Bugfixes</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.5.6" date="2026-06-05">
+      <url type="details">https://github.com/irelandqlan/obelisk/releases/tag/v0.5.6</url>
+      <description>
+        <p>New</p>
+        <ul>
+          <li>Carousel colouring bugs fixed</li>
+          <li>Icon changes for mod/modpack browser</li>
+          <li>Added markdown rendering and detailed description page for mod/modpacks</li>
+          <li>New styles for description cards in mod/modpack details</li>
+          <li>Removed text icons for badges and replaced with text counterparts</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.5.5" date="2026-06-04">
+      <url type="details">https://github.com/irelandqlan/obelisk/releases/tag/v0.5.5</url>
+      <description>
+        <p>New</p>
+        <ul>
+          <li>Mod editor and browser resizing fixes</li>
+          <li>Modpack browser in new Discover tab</li>
+          <li>New mod images in mod browser</li>
+          <li>Sizing changes for most subpages (assets, playtime)</li>
+          <li>Fixed floating bar for selection in mod editor being transparent sometimes</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.5.0" date="2026-05-29">
+      <url type="details">https://github.com/irelandqlan/obelisk/releases/tag/v0.5.0</url>
+      <description>
+        <p>Starting here with new version numbering scheme starting at v0.5.0 and working towards a v1.0 release.</p>
+        <p>New</p>
+        <ul>
+          <li>Added setup walkthrough</li>
+          <li>New overview options</li>
+          <li>Better preference management</li>
+          <li>New download button location</li>
+          <li>Bundled icon management</li>
+          <li>Bugfixes</li>
+        </ul>
+      </description>
+    </release>
   </releases>
 </component>

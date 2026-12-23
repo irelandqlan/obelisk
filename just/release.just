@@ -72,8 +72,14 @@ create version:
 
     today=$(date +%Y-%m-%d)
     metainfo="flatpak/io.github.irelandqlan.Obelisk.metainfo.xml"
-    if [ -f "$metainfo" ] && grep -q "<releases>" "$metainfo" && ! grep -q "version=\"${version}\"" "$metainfo"; then
-        sed -i -E "s|<releases>|<releases>\n    <release version=\"${version}\" date=\"$today\" />|" "$metainfo"
+    if [ -f "$metainfo" ] && grep -q "<releases>" "$metainfo"; then
+        if ! grep -q "version=\"${version}\"" "$metainfo"; then
+            sed -i -E "s|<releases>|<releases>\n    <release version=\"${version}\" date=\"$today\">\n      <url type=\"details\">https://github.com/irelandqlan/obelisk/releases/tag/v${version}</url>\n    </release>|" "$metainfo"
+            echo "⚠️  Note: Added empty release entry for v${version} in ${metainfo} without a <description>."
+            echo "    Add <description> before tagging next time so GNOME Software and GitHub Releases stay in sync."
+        elif ! grep -A 3 "version=\"${version}\"" "$metainfo" | grep -q "<description>"; then
+            echo "⚠️  Note: v${version} in ${metainfo} has no <description> block."
+        fi
     fi
 
     echo "==> Committing release bump..."
