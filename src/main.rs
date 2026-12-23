@@ -105,22 +105,6 @@ fn main() {
             font-family: 'JetBrains Mono', 'Fira Code', monospace;
             font-size: 13px;
         }
-        .console-box {
-            padding: 16px;
-            background-color: #141414;
-        }
-        .filter-bar {
-            background-color: rgba(255, 255, 255, 0.03);
-            border-radius: 8px;
-            padding: 4px;
-            margin: 0 8px 12px 8px;
-        }
-        .filter-btn {
-            border-radius: 6px;
-            padding: 4px 12px;
-            font-size: 12px;
-            font-weight: bold;
-        }
         .menu-box {
             padding: 0px;
         }
@@ -132,7 +116,7 @@ fn main() {
             transition: none;
         }
         .menu-btn:hover {
-            background-color: alpha(currentColor, 0.08);
+            background-color: color-mix(in srgb, currentColor 8%, transparent);
         }
         checkbutton.menu-btn {
             border-radius: 8px;
@@ -142,7 +126,7 @@ fn main() {
             transition: none;
         }
         checkbutton.menu-btn:hover {
-            background-color: alpha(currentColor, 0.08);
+            background-color: color-mix(in srgb, currentColor 8%, transparent);
         }
         .menu-subtitle {
             font-weight: bold;
@@ -150,62 +134,85 @@ fn main() {
             margin-top: 6px;
             margin-bottom: 4px;
         }
-        .menu-separator {
-            margin: 4px 0;
-            background-color: alpha(currentColor, 0.1);
-        }
-        .settings-sidebar row {
-            padding: 0px 0px;
-        }
-        .shortcut-label {
-            font-size: 0.9em;
-            opacity: 0.5;
-            font-weight: normal;
-        }
-        .menu-shortcut {
-            font-size: 0.8em;
-            opacity: 0.4;
-            font-weight: normal;
-            margin-left: 12px;
-        }
         .shortcut-badge {
-            background-color: alpha(currentColor, 0.08);
+            background-color: color-mix(in srgb, currentColor 8%, transparent);
             border-radius: 6px;
             padding: 2px 8px;
         }
-        .status-bar-container {
-            padding: 2px 4px;
-        }
-        .status-bar {
-            border-radius: 8px;
-            padding: 4px 12px;
-        }
-        .clickable-bar-container {
-            padding: 2px 4px;
-        }
-        .clickable-bar {
-            transition: background 0.2s;
-            border-radius: 8px;
-            padding: 4px 12px;
-        }
-        .clickable-bar:hover {
-            background-color: alpha(currentColor, 0.08);
-        }
         .pill-badge {
-            background-color: alpha(currentColor, 0.08);
+            background-color: color-mix(in srgb, currentColor 8%, transparent);
             border-radius: 999px;
             padding: 2px 8px;
             font-size: 13px;
             font-weight: 500;
         }
 
-        .numeric {
-            font-family: monospace;
-            font-variant-numeric: tabular-nums;
-        }
-
         .button-more-description {
             padding: 0px 16px;
+        }
+
+        .desc-image-link {
+            background-color: color-mix(in srgb, currentColor 8%, transparent);
+            border: none;
+            border-radius: 6px;
+            box-shadow: none;
+            padding: 4px 10px;
+            min-height: 0;
+            min-width: 0;
+            font-size: 13px;
+            font-weight: 500;
+            transition: background-color 150ms ease;
+        }
+
+        .desc-image-link:hover {
+            background-color: color-mix(in srgb, currentColor 14%, transparent);
+        }
+
+        .desc-image-link:active {
+            background-color: color-mix(in srgb, currentColor 20%, transparent);
+        }
+
+        .desc-image-link:focus:not(:focus-visible) {
+            outline: none;
+            box-shadow: none;
+        }
+
+        .desc-image-btn {
+            background: transparent;
+            background-color: transparent;
+            border: none;
+            border-radius: 6px;
+            box-shadow: none;
+            padding: 0;
+            margin: 0;
+            min-height: 0;
+            min-width: 0;
+            transition: opacity 150ms ease;
+        }
+
+        .desc-image-btn:hover {
+            background: transparent;
+            background-color: transparent;
+            box-shadow: none;
+            opacity: 0.9;
+        }
+
+        .desc-image-btn:active {
+            background: transparent;
+            background-color: transparent;
+            box-shadow: none;
+            opacity: 0.8;
+        }
+
+        .desc-image-btn:focus:not(:focus-visible) {
+            outline: none;
+            box-shadow: none;
+        }
+
+        .desc-separator {
+            margin-top: 6px;
+            margin-bottom: 6px;
+            opacity: 0.45;
         }
 
         /* ── Overview Grid ────────────────────────────────────────────── */
@@ -214,13 +221,9 @@ fn main() {
             background-color: transparent;
         }
 
-        .overview-folder-header {
-            min-height: 48px;
-            background-color: transparent;
-        }
-
         .header-separator {
             opacity: 1;
+            background-color: color-mix(in srgb, var(--window-fg-color) 10%, transparent);
         }
 
         .overview-card-child {
@@ -233,7 +236,7 @@ fn main() {
         }
 
         .overview-card {
-            background-color: @card_bg_color;
+            background-color: var(--card-bg-color);
             border: none;
             border-radius: 12px;
             box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
@@ -241,21 +244,21 @@ fn main() {
         }
 
         .overview-card:hover {
-            background-color: mix(@card_bg_color, @window_fg_color, 0.05);
+            background-color: color-mix(in srgb, var(--window-fg-color) 5%, var(--card-bg-color));
             box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
         }
 
         .overview-card:active {
-            background-color: mix(@card_bg_color, @accent_color, 0.15);
+            background-color: color-mix(in srgb, var(--accent-color) 15%, var(--card-bg-color));
         }
 
         .overview-grid-mode flowboxchild:hover .overview-card {
-            background-color: mix(@card_bg_color, @window_fg_color, 0.05);
+            background-color: color-mix(in srgb, var(--window-fg-color) 5%, var(--card-bg-color));
             box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
         }
 
         .overview-grid-mode flowboxchild:selected .overview-card {
-            background-color: mix(@card_bg_color, @accent_color, 0.15);
+            background-color: color-mix(in srgb, var(--accent-color) 15%, var(--card-bg-color));
         }
 
         /* Prevent double backgrounds on Discover flowbox items */
@@ -279,7 +282,7 @@ fn main() {
 
         /* Featured Carousel Container & Items */
         .featured-carousel-container {
-            background-color: @card_bg_color;
+            background-color: var(--card-bg-color);
             border-radius: 12px;
             border: none;
             box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
@@ -292,7 +295,6 @@ fn main() {
             border: none;
             box-shadow: none;
             border-radius: 12px;
-            border-radius: 0px;
             transition: background-color 200ms ease;
         }
         .featured-carousel-item:hover {
@@ -311,7 +313,7 @@ fn main() {
         /* Carousel Navigation Overlay Buttons */
         .carousel-nav-btn {
             background-color: transparent;
-            color: @window_fg_color;
+            color: var(--window-fg-color);
             border-radius: 999px;
             padding: 4px;
             margin: 0 12px;
@@ -321,20 +323,20 @@ fn main() {
             opacity: 0.7;
         }
         .carousel-nav-btn:hover {
-            background-color: alpha(@window_fg_color, 0.15);
-            color: @window_fg_color;
+            background-color: color-mix(in srgb, var(--window-fg-color) 15%, transparent);
+            color: var(--window-fg-color);
             opacity: 1.0;
         }
         .carousel-nav-btn:active {
-            background-color: alpha(@window_fg_color, 0.25);
-            color: @window_fg_color;
+            background-color: color-mix(in srgb, var(--window-fg-color) 25%, transparent);
+            color: var(--window-fg-color);
             opacity: 1.0;
         }
 
         .overview-card-title {
             font-weight: 600;
             font-size: 14px;
-            color: @window_fg_color;
+            color: var(--window-fg-color);
         }
 
         .overview-card-subtitle {
@@ -367,32 +369,32 @@ fn main() {
         }
 
         .overview-version-badge {
-            background-color: alpha(@accent_color, 0.15);
-            color: @accent_color;
+            background-color: color-mix(in srgb, var(--accent-color) 15%, transparent);
+            color: var(--accent-color);
         }
 
         .overview-loader-fabric {
-            background-color: alpha(#5CB3A5, 0.18);
+            background-color: color-mix(in srgb, #5CB3A5 18%, transparent);
             color: #5CB3A5;
         }
 
         .overview-loader-forge {
-            background-color: alpha(#DBA154, 0.18);
+            background-color: color-mix(in srgb, #DBA154 18%, transparent);
             color: #DBA154;
         }
 
         .overview-loader-quilt {
-            background-color: alpha(#A477C8, 0.18);
+            background-color: color-mix(in srgb, #A477C8 18%, transparent);
             color: #A477C8;
         }
 
         .overview-loader-neoforge {
-            background-color: alpha(#E05A50, 0.18);
+            background-color: color-mix(in srgb, #E05A50 18%, transparent);
             color: #E05A50;
         }
 
         .overview-loader-generic {
-            background-color: alpha(currentColor, 0.1);
+            background-color: color-mix(in srgb, currentColor 10%, transparent);
         }
 
         /* ── List Mode Refinements ─────────────────────────────────────── */
@@ -403,7 +405,7 @@ fn main() {
         }
 
         .overview-list-card {
-            background-color: @card_bg_color;
+            background-color: var(--card-bg-color);
             border: none;
             border-radius: 12px;
             padding: 12px 16px;
@@ -412,79 +414,16 @@ fn main() {
         }
 
         .overview-list-mode flowboxchild:hover .overview-list-card {
-            background-color: mix(@card_bg_color, @window_fg_color, 0.05);
+            background-color: color-mix(in srgb, var(--window-fg-color) 5%, var(--card-bg-color));
             box-shadow: 0 4px 10px rgba(0, 0, 0, 0.18);
         }
 
         .overview-list-mode flowboxchild:selected .overview-list-card {
-            background-color: mix(@card_bg_color, @accent_color, 0.15);
+            background-color: color-mix(in srgb, var(--accent-color) 15%, var(--card-bg-color));
         }
 
         .overview-list-mode flowboxchild.menu-open .overview-list-card {
-            background-color: mix(@card_bg_color, @window_fg_color, 0.05);
-        }
-
-        .overview-list-row {
-            border-radius: 12px;
-        }
-
-        .overview-grid flowboxchild:selected {
-            background-color: transparent;
-        }
-
-        /* ── Stat Chips ──────────────────────────────────────────────── */
-        .overview-stat-chip {
-            font-size: 11px;
-            opacity: 0.6;
-            padding: 1px 0;
-        }
-
-        .overview-stat-separator {
-            opacity: 0.3;
-            font-size: 10px;
-        }
-
-        .overview-stats-row {
-            margin-top: 4px;
-        }
-
-        .caption-heading {
-            font-size: 0.75rem;
-            font-weight: normal;
-            color: alpha(currentColor, 0.8);
-        }
-
-        .overview-folder-header {
-            background-color: @window_bg_color;
-            padding: 4px 8px;
-        }
-
-        .header-separator {
-            background-color: alpha(@window_fg_color, 0.1);
-        }
-
-        .status-dot {
-            border-radius: 999px;
-        }
-        .dot-green { background-color: @success_color; }
-        .dot-red { background-color: @destructive_color; }
-        .dot-grey { background-color: alpha(currentColor, 0.4); }
-        .dot-blue { background-color: @accent_color; }
-
-        .account-status-button {
-            padding: 2px 6px;
-            border-radius: 999px;
-        }
-        .account-status-button:hover {
-            background-color: alpha(currentColor, 0.08);
-        }
-
-        .playtime-button {
-            padding: 2px 6px;
-            border-radius: 999px;
-        }
-        .playtime-button:hover {
-            background-color: alpha(currentColor, 0.08);
+            background-color: color-mix(in srgb, var(--window-fg-color) 5%, var(--card-bg-color));
         }
 
         /* ── Monospace Terminal Log View ───────────────────────────────── */
@@ -499,7 +438,7 @@ fn main() {
 
         /* ── Nautilus-style Floating OSD bubble ─────────────────────── */
         .floating-bar {
-            background-color: @popover_bg_color;
+            background-color: var(--popover-bg-color);
             border-radius: 12px;
             padding: 4px 12px;
             margin: 2px;
@@ -508,18 +447,31 @@ fn main() {
             font-size: 13px;
         }
 
-        /* ── Selected Sidebar List Item Highlight ─────────────────────── */
-        .navigation-sidebar row.selected {
-            background-color: alpha(@accent_color, 0.15);
-            color: @accent_color;
+        /* ── Instance Editor List (Nautilus-style neutral hover/select) ─ */
+        .editor-list {
+            background-color: transparent;
+        }
+        .editor-list row {
+            border-radius: 6px;
+            margin: 1px 0;
+        }
+        .editor-list row:hover {
+            background-color: color-mix(in srgb, currentColor 6%, transparent);
+        }
+        .editor-list row:selected {
+            background-color: color-mix(in srgb, currentColor 12%, transparent);
+            color: var(--window-fg-color);
+        }
+        .editor-list row:selected:hover {
+            background-color: color-mix(in srgb, currentColor 16%, transparent);
         }
         .download-progress-circle {
-            color: @accent_bg_color;
+            color: var(--accent-color);
             transform: scale(1.25);
         }
 
         .single-carousel-dot {
-            background-color: @window_fg_color;
+            background-color: var(--window-fg-color);
             border-radius: 999px;
             min-width: 6px;
             min-height: 6px;

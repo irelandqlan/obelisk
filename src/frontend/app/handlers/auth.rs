@@ -292,6 +292,9 @@ impl AppModel {
     ) {
         let instances_path_changed = self.config.instances_path != new_config.instances_path;
         new_config.redact_console_logs = self.config.redact_console_logs;
+        crate::frontend::dialogs::description::set_auto_load_external_images(
+            new_config.auto_load_external_images,
+        );
         self.config = new_config.clone();
         self.setup_dialog
             .emit(SetupInput::UpdateConfig(new_config.clone()));

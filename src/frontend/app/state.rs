@@ -69,6 +69,7 @@ pub struct AppModel {
 
     pub(crate) window: adw::Window,
     pub(crate) split_view: adw::OverlaySplitView,
+    pub(crate) library_nav_view: adw::NavigationView,
 
     // Auth state
     pub(crate) auth_in_progress: bool,
@@ -96,11 +97,6 @@ pub struct AppModel {
     pub(crate) import_loading: bool,
     pub(crate) verifying_loading: bool,
     pub(crate) installing_modpack: bool,
-    pub(crate) active_asset_subpage: Option<String>,
-    pub(crate) discover_search_bar: gtk::SearchBar,
-    pub(crate) discover_search_query: String,
-    pub(crate) discover_details_open: bool,
-    pub(crate) discover_details_title: String,
 }
 
 impl AppModel {

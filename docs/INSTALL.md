@@ -92,9 +92,12 @@ flatpak install flathub org.gnome.Platform//50 org.gnome.Sdk//50 org.freedesktop
 
 ### Building and Installing the Flatpak
 
-Build and install directly into your user environment:
+Clone the repository, then build and install directly into your user environment:
 
 ```bash
+git clone https://github.com/irelandqlan/obelisk.git
+cd obelisk
+
 flatpak-builder --user --install --force-clean build-dir flatpak/io.github.irelandqlan.Obelisk.yaml
 ```
 
@@ -116,7 +119,8 @@ flatpak-builder --run build-dir flatpak/io.github.irelandqlan.Obelisk.yaml obeli
 To package a standalone `.flatpak` file for distribution:
 
 ```bash
-flatpak-builder --bundle build-dir flatpak/io.github.irelandqlan.Obelisk.yaml io.github.irelandqlan.Obelisk.flatpak
+flatpak-builder --repo=repo --force-clean build-dir flatpak/io.github.irelandqlan.Obelisk.yaml
+flatpak build-bundle repo io.github.irelandqlan.Obelisk.flatpak io.github.irelandqlan.Obelisk
 ```
 
 Install it with:

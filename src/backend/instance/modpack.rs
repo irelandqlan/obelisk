@@ -1,11 +1,200 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::fs;
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use crate::backend::instance::manager::{ModLoader, create_instance, CreateInstanceOptions, get_minecraft_dir};
 
 const MODRINTH_API_BASE: &str = "https://api.modrinth.com/v2";
+const CACHE_TTL: Duration = Duration::from_secs(300);
 pub(crate) use crate::backend::core::http::HTTP_CLIENT;
+
+struct CacheEntry<T> {
+    data: T,
+    fetched_at: Instant,
+}
+
+impl<T> CacheEntry<T> {
+    fn is_fresh(&self) -> bool {
+        self.fetched_at.elapsed() < CACHE_TTL
+    }
+}
+
+static MODPACK_SEARCH_CACHE: LazyLock<Mutex<HashMap<String, CacheEntry<ModpackSearchPage>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+static MODPACK_DETAILS_CACHE: LazyLock<Mutex<HashMap<String, CacheEntry<ModpackDetails>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+static MODPACK_VERSIONS_CACHE: LazyLock<Mutex<HashMap<String, CacheEntry<Vec<ModpackVersionInfo>>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+static MODPACK_GAME_VERSIONS_CACHE: LazyLock<Mutex<Option<CacheEntry<Vec<String>>>>> =
+    LazyLock::new(|| Mutex::new(None));
+
+pub fn clear_caches() {
+    MODPACK_SEARCH_CACHE.lock().unwrap().clear();
+    MODPACK_DETAILS_CACHE.lock().unwrap().clear();
+    MODPACK_VERSIONS_CACHE.lock().unwrap().clear();
+    *MODPACK_GAME_VERSIONS_CACHE.lock().unwrap() = None;
+}
+
+#[derive(Deserialize, Debug)]
+struct ModrinthGameVersionTag {
+    version: String,
+    version_type: String,
+}
+
+/// Fetches the list of Minecraft release versions known to Modrinth (newest first), cached for 5 minutes.
+pub fn get_game_versions() -> Result<Vec<String>, String> {
+    {
+        let cache = MODPACK_GAME_VERSIONS_CACHE.lock().unwrap();
+        if let Some(ref entry) = *cache {
+            if entry.is_fresh() {
+                return Ok(entry.data.clone());
+            }
+        }
+    }
+
+    let url = format!("{}/tag/game_version", MODRINTH_API_BASE);
+    let res = HTTP_CLIENT.get(&url).send().map_err(|e| e.to_string())?;
+    if !res.status().is_success() {
+        return Err(format!("Modrinth API error: Status {}", res.status()));
+    }
+    let tags: Vec<ModrinthGameVersionTag> = res.json().map_err(|e| e.to_string())?;
+    let releases: Vec<String> = tags
+        .into_iter()
+        .filter(|t| t.version_type == "release")
+        .map(|t| t.version)
+        .collect();
+
+    if !releases.is_empty() {
+        let mut cache = MODPACK_GAME_VERSIONS_CACHE.lock().unwrap();
+        *cache = Some(CacheEntry {
+            data: releases.clone(),
+            fetched_at: Instant::now(),
+        });
+    }
+
+    Ok(releases)
+}
+
+/// Curated Modrinth modpack genre categories shown as quick filters in Discover.
+pub const MODPACK_CATEGORIES: &[(&str, &str)] = &[
+    ("optimization", "Optimization"),
+    ("technology", "Technology"),
+    ("magic", "Magic"),
+    ("adventure", "Adventure"),
+    ("quests", "Quests"),
+    ("multiplayer", "Multiplayer"),
+    ("lightweight", "Lightweight"),
+    ("kitchen-sink", "Kitchen Sink"),
+    ("combat", "Combat"),
+    ("challenging", "Challenging"),
+];
+
+/// Returns true if a Modrinth category tag represents a mod loader rather than a genre.
+pub fn is_loader_category(cat: &str) -> bool {
+    matches!(
+        cat.to_ascii_lowercase().as_str(),
+        "fabric" | "forge" | "neoforge" | "quilt" | "liteloader" | "rift" | "babric" | "bta-babric"
+    )
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub enum ModpackSort {
+    #[default]
+    Relevance,
+    Downloads,
+    Follows,
+    Updated,
+    Newest,
+}
+
+impl ModpackSort {
+    pub fn as_index(self) -> &'static str {
+        match self {
+            ModpackSort::Relevance => "relevance",
+            ModpackSort::Downloads => "downloads",
+            ModpackSort::Follows => "follows",
+            ModpackSort::Updated => "updated",
+            ModpackSort::Newest => "newest",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ModpackSort::Relevance => "Relevance",
+            ModpackSort::Downloads => "Downloads",
+            ModpackSort::Follows => "Followers",
+            ModpackSort::Updated => "Updated",
+            ModpackSort::Newest => "Newest",
+        }
+    }
+
+    pub const ALL: &'static [ModpackSort] = &[
+        ModpackSort::Relevance,
+        ModpackSort::Downloads,
+        ModpackSort::Follows,
+        ModpackSort::Updated,
+        ModpackSort::Newest,
+    ];
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ModpackQuery {
+    pub text: String,
+    pub sort: ModpackSort,
+    pub game_version: Option<String>,
+    pub loader: Option<ModLoader>,
+    pub categories: Vec<String>,
+    pub limit: u32,
+    pub offset: u32,
+}
+
+impl ModpackQuery {
+    pub fn new(sort: ModpackSort, limit: u32) -> Self {
+        Self {
+            sort,
+            limit,
+            ..Default::default()
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModpackSearchPage {
+    pub items: Vec<ModpackInfo>,
+    pub offset: u32,
+    pub limit: u32,
+    pub total_hits: u32,
+}
+
+impl ModpackSearchPage {
+    pub fn has_more(&self) -> bool {
+        self.offset.saturating_add(self.items.len() as u32) < self.total_hits
+    }
+}
+
+fn build_search_cache_key(query: &ModpackQuery) -> String {
+    let loader_str = match query.loader.as_ref() {
+        Some(l) if *l != ModLoader::None => l.as_str().to_lowercase(),
+        _ => String::new(),
+    };
+    let mut cats = query.categories.clone();
+    cats.sort();
+    format!(
+        "q={}|s={}|l={}|o={}|v={}|ld={}|c={}",
+        query.text,
+        query.sort.as_index(),
+        query.limit,
+        query.offset,
+        query.game_version.as_deref().unwrap_or(""),
+        loader_str,
+        cats.join(","),
+    )
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ModpackInfo {
@@ -18,8 +207,83 @@ pub struct ModpackInfo {
     pub downloads: u64,
     pub follows: u64,
     pub categories: Vec<String>,
+    #[serde(default)]
+    pub display_categories: Vec<String>,
+    #[serde(default)]
+    pub versions: Vec<String>,
+    #[serde(default)]
+    pub date_modified: Option<String>,
+    #[serde(default)]
+    pub date_created: Option<String>,
+    #[serde(default)]
+    pub color: Option<u32>,
     pub latest_version_name: Option<String>,
     pub latest_version_id: Option<String>,
+}
+
+impl ModpackInfo {
+    /// Extract supported mod loaders present in this pack's categories.
+    pub fn loaders(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for cat in self.categories.iter().chain(self.display_categories.iter()) {
+            let lower = cat.to_ascii_lowercase();
+            let label = match lower.as_str() {
+                "fabric" => Some("Fabric"),
+                "neoforge" => Some("NeoForge"),
+                "forge" => Some("Forge"),
+                "quilt" => Some("Quilt"),
+                _ => None,
+            };
+            if let Some(l) = label {
+                if !out.iter().any(|existing: &String| existing == l) {
+                    out.push(l.to_string());
+                }
+            }
+        }
+        out
+    }
+
+    /// Extract up to `max` genre (non-loader) category labels for display.
+    pub fn genre_labels(&self, max: usize) -> Vec<String> {
+        let source = if self.display_categories.is_empty() {
+            &self.categories
+        } else {
+            &self.display_categories
+        };
+        source
+            .iter()
+            .filter(|c| !is_loader_category(c))
+            .take(max)
+            .map(|c| format_category_label(c))
+            .collect()
+    }
+
+    /// Return the newest stable-looking Minecraft version listed for this pack.
+    pub fn latest_game_version(&self) -> Option<&str> {
+        self.versions
+            .iter()
+            .rev()
+            .find(|v| !v.contains('w') && !v.contains("pre") && !v.contains("rc"))
+            .or_else(|| self.versions.last())
+            .map(|s| s.as_str())
+    }
+}
+
+pub fn format_category_label(slug: &str) -> String {
+    if let Some((_, label)) = MODPACK_CATEGORIES.iter().find(|(s, _)| *s == slug) {
+        return (*label).to_string();
+    }
+    slug.split('-')
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let mut chars = part.chars();
+            match chars.next() {
+                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -53,6 +317,7 @@ pub trait ModpackSource: Send + Sync {
     fn name(&self) -> &'static str;
     fn get_popular(&self, limit: u32, offset: u32) -> Result<Vec<ModpackInfo>, String>;
     fn search(&self, query: &str, limit: u32, offset: u32, game_version: Option<&str>, loader: Option<ModLoader>) -> Result<Vec<ModpackInfo>, String>;
+    fn search_page(&self, query: &ModpackQuery) -> Result<ModpackSearchPage, String>;
     fn get_details(&self, id_or_slug: &str) -> Result<ModpackDetails, String>;
     fn get_versions(&self, id_or_slug: &str) -> Result<Vec<ModpackVersionInfo>, String>;
     fn install(&self, name: &str, version: &ModpackVersionInfo, instances_path: &Path, progress_callback: Box<dyn Fn(String, f32) + Send + Sync + 'static>) -> Result<PathBuf, String>;
@@ -66,88 +331,148 @@ impl ModpackSource for ModrinthSource {
     }
 
     fn get_popular(&self, limit: u32, offset: u32) -> Result<Vec<ModpackInfo>, String> {
-        let facets = "[[\"project_type:modpack\"]]";
-        let url = format!(
-            "{}/search?query=&facets={}&index=downloads&limit={}&offset={}",
-            MODRINTH_API_BASE,
-            urlencoding::encode(facets),
+        let query = ModpackQuery {
+            sort: ModpackSort::Downloads,
             limit,
-            offset
-        );
-        let res = HTTP_CLIENT.get(&url).send().map_err(|e| e.to_string())?;
-        if !res.status().is_success() {
-            return Err(format!("Modrinth API error: Status {}", res.status()));
-        }
-        let search_res: ModrinthSearchResult = res.json().map_err(|e| e.to_string())?;
-        
-        Ok(search_res.hits.into_iter().map(|hit| ModpackInfo {
-            id: hit.id,
-            slug: hit.slug,
-            title: hit.title,
-            description: hit.description,
-            icon_url: hit.icon_url,
-            author: hit.author,
-            downloads: hit.downloads,
-            follows: hit.follows.or(hit.followers).unwrap_or(0),
-            categories: hit.categories.unwrap_or_default(),
-            latest_version_name: None,
-            latest_version_id: hit.latest_version,
-        }).collect())
+            offset,
+            ..Default::default()
+        };
+        self.search_page(&query).map(|page| page.items)
     }
 
     fn search(&self, query: &str, limit: u32, offset: u32, game_version: Option<&str>, loader: Option<ModLoader>) -> Result<Vec<ModpackInfo>, String> {
-        let mut facets_list = vec!["[\"project_type:modpack\"]".to_string()];
-        if let Some(v) = game_version {
-            facets_list.push(format!("[\"versions:{}\"]", v));
+        let q = ModpackQuery {
+            text: query.to_string(),
+            sort: if query.is_empty() {
+                ModpackSort::Downloads
+            } else {
+                ModpackSort::Relevance
+            },
+            game_version: game_version.map(|s| s.to_string()),
+            loader,
+            categories: Vec::new(),
+            limit,
+            offset,
+        };
+        self.search_page(&q).map(|page| page.items)
+    }
+
+    fn search_page(&self, query: &ModpackQuery) -> Result<ModpackSearchPage, String> {
+        let cache_key = build_search_cache_key(query);
+        {
+            let cache = MODPACK_SEARCH_CACHE.lock().unwrap();
+            if let Some(entry) = cache.get(&cache_key) {
+                if entry.is_fresh() {
+                    return Ok(entry.data.clone());
+                }
+            }
         }
-        if let Some(ref l) = loader {
+
+        let mut facets_list = vec!["[\"project_type:modpack\"]".to_string()];
+        if let Some(ref v) = query.game_version {
+            if !v.is_empty() {
+                facets_list.push(format!("[\"versions:{}\"]", v));
+            }
+        }
+        if let Some(ref l) = query.loader {
             if *l != ModLoader::None {
                 facets_list.push(format!("[\"categories:{}\"]", l.as_str().to_lowercase()));
             }
         }
+        for cat in &query.categories {
+            if !cat.is_empty() {
+                facets_list.push(format!("[\"categories:{}\"]", cat.to_ascii_lowercase()));
+            }
+        }
         let facets_str = format!("[{}]", facets_list.join(","));
-        let index_sort = if query.is_empty() { "&index=downloads" } else { "" };
+        let effective_sort = if query.text.trim().is_empty() && query.sort == ModpackSort::Relevance {
+            ModpackSort::Downloads
+        } else {
+            query.sort
+        };
 
         let url = format!(
-            "{}/search?query={}&facets={}{}&limit={}&offset={}",
+            "{}/search?query={}&facets={}&index={}&limit={}&offset={}",
             MODRINTH_API_BASE,
-            urlencoding::encode(query),
+            urlencoding::encode(query.text.trim()),
             urlencoding::encode(&facets_str),
-            index_sort,
-            limit,
-            offset
+            effective_sort.as_index(),
+            query.limit,
+            query.offset
         );
         let res = HTTP_CLIENT.get(&url).send().map_err(|e| e.to_string())?;
         if !res.status().is_success() {
             return Err(format!("Modrinth API error: Status {}", res.status()));
         }
         let search_res: ModrinthSearchResult = res.json().map_err(|e| e.to_string())?;
-        
-        Ok(search_res.hits.into_iter().map(|hit| ModpackInfo {
-            id: hit.id,
-            slug: hit.slug,
-            title: hit.title,
-            description: hit.description,
-            icon_url: hit.icon_url,
-            author: hit.author,
-            downloads: hit.downloads,
-            follows: hit.follows.or(hit.followers).unwrap_or(0),
-            categories: hit.categories.unwrap_or_default(),
-            latest_version_name: None,
-            latest_version_id: hit.latest_version,
-        }).collect())
+
+        let items: Vec<ModpackInfo> = search_res
+            .hits
+            .into_iter()
+            .map(|hit| ModpackInfo {
+                id: hit.id,
+                slug: hit.slug,
+                title: hit.title,
+                description: hit.description,
+                icon_url: hit.icon_url,
+                author: hit.author,
+                downloads: hit.downloads,
+                follows: hit.follows.or(hit.followers).unwrap_or(0),
+                categories: hit.categories.unwrap_or_default(),
+                display_categories: hit.display_categories.unwrap_or_default(),
+                versions: hit.versions.unwrap_or_default(),
+                date_modified: hit.date_modified,
+                date_created: hit.date_created,
+                color: hit.color,
+                latest_version_name: None,
+                latest_version_id: hit.latest_version,
+            })
+            .collect();
+
+        let page = ModpackSearchPage {
+            items,
+            offset: search_res.offset.unwrap_or(query.offset),
+            limit: search_res.limit.unwrap_or(query.limit),
+            total_hits: search_res.total_hits.unwrap_or(0),
+        };
+
+        {
+            let mut cache = MODPACK_SEARCH_CACHE.lock().unwrap();
+            cache.insert(
+                cache_key,
+                CacheEntry {
+                    data: page.clone(),
+                    fetched_at: Instant::now(),
+                },
+            );
+        }
+
+        Ok(page)
     }
 
     fn get_details(&self, id_or_slug: &str) -> Result<ModpackDetails, String> {
-        let url = format!("{}/project/{}", MODRINTH_API_BASE, id_or_slug);
+        {
+            let cache = MODPACK_DETAILS_CACHE.lock().unwrap();
+            if let Some(entry) = cache.get(id_or_slug) {
+                if entry.is_fresh() {
+                    return Ok(entry.data.clone());
+                }
+            }
+        }
+
+        let url = format!(
+            "{}/project/{}",
+            MODRINTH_API_BASE,
+            urlencoding::encode(id_or_slug)
+        );
         let res = HTTP_CLIENT.get(&url).send().map_err(|e| e.to_string())?;
         if !res.status().is_success() {
             return Err(format!("Modrinth API error: Status {}", res.status()));
         }
         let raw: ModrinthProjectDetails = res.json().map_err(|e| e.to_string())?;
-        
+
         let screenshots = raw.gallery.unwrap_or_default().into_iter().map(|img| img.url).collect();
-        
+
         let info = ModpackInfo {
             id: raw.id,
             slug: raw.slug,
@@ -158,6 +483,11 @@ impl ModpackSource for ModrinthSource {
             downloads: raw.downloads,
             follows: raw.follows.or(raw.followers).unwrap_or(0),
             categories: raw.categories.unwrap_or_default(),
+            display_categories: raw.display_categories.unwrap_or_default(),
+            versions: raw.game_versions.clone().unwrap_or_default(),
+            date_modified: raw.updated,
+            date_created: raw.published,
+            color: raw.color,
             latest_version_name: None,
             latest_version_id: None,
         };
@@ -170,8 +500,8 @@ impl ModpackSource for ModrinthSource {
                 .map(|s| s.to_string()),
             _ => None,
         };
-        
-        Ok(ModpackDetails {
+
+        let details = ModpackDetails {
             info,
             body: raw.body,
             screenshots,
@@ -183,18 +513,44 @@ impl ModpackSource for ModrinthSource {
             license_name,
             loaders: raw.loaders.unwrap_or_default(),
             game_versions: raw.game_versions.unwrap_or_default(),
-        })
+        };
+
+        {
+            let mut cache = MODPACK_DETAILS_CACHE.lock().unwrap();
+            cache.insert(
+                id_or_slug.to_string(),
+                CacheEntry {
+                    data: details.clone(),
+                    fetched_at: Instant::now(),
+                },
+            );
+        }
+
+        Ok(details)
     }
 
     fn get_versions(&self, id_or_slug: &str) -> Result<Vec<ModpackVersionInfo>, String> {
-        let url = format!("{}/project/{}/version", MODRINTH_API_BASE, id_or_slug);
+        {
+            let cache = MODPACK_VERSIONS_CACHE.lock().unwrap();
+            if let Some(entry) = cache.get(id_or_slug) {
+                if entry.is_fresh() {
+                    return Ok(entry.data.clone());
+                }
+            }
+        }
+
+        let url = format!(
+            "{}/project/{}/version",
+            MODRINTH_API_BASE,
+            urlencoding::encode(id_or_slug)
+        );
         let res = HTTP_CLIENT.get(&url).send().map_err(|e| e.to_string())?;
         if !res.status().is_success() {
             return Err(format!("Modrinth API error: Status {}", res.status()));
         }
         let raw_versions: Vec<ModrinthRawVersion> = res.json().map_err(|e| e.to_string())?;
-        
-        Ok(raw_versions.into_iter().filter_map(|v| {
+
+        let versions: Vec<ModpackVersionInfo> = raw_versions.into_iter().filter_map(|v| {
             let primary_file = v.files.first()?;
             Some(ModpackVersionInfo {
                 id: v.id,
@@ -206,7 +562,20 @@ impl ModpackSource for ModrinthSource {
                 loaders: v.loaders,
                 date_published: v.date_published,
             })
-        }).collect())
+        }).collect();
+
+        {
+            let mut cache = MODPACK_VERSIONS_CACHE.lock().unwrap();
+            cache.insert(
+                id_or_slug.to_string(),
+                CacheEntry {
+                    data: versions.clone(),
+                    fetched_at: Instant::now(),
+                },
+            );
+        }
+
+        Ok(versions)
     }
 
     fn install(&self, name: &str, version: &ModpackVersionInfo, instances_path: &Path, progress_callback: Box<dyn Fn(String, f32) + Send + Sync + 'static>) -> Result<PathBuf, String> {
@@ -228,12 +597,28 @@ struct ModrinthSearchHit {
     follows: Option<u64>,
     followers: Option<u64>,
     categories: Option<Vec<String>>,
+    #[serde(default)]
+    display_categories: Option<Vec<String>>,
+    #[serde(default)]
+    versions: Option<Vec<String>>,
+    #[serde(default)]
+    date_modified: Option<String>,
+    #[serde(default)]
+    date_created: Option<String>,
+    #[serde(default)]
+    color: Option<u32>,
     latest_version: Option<String>,
 }
 
 #[derive(Deserialize, Debug)]
 struct ModrinthSearchResult {
     hits: Vec<ModrinthSearchHit>,
+    #[serde(default)]
+    offset: Option<u32>,
+    #[serde(default)]
+    limit: Option<u32>,
+    #[serde(default)]
+    total_hits: Option<u32>,
 }
 
 #[derive(Deserialize, Debug)]
@@ -259,6 +644,14 @@ struct ModrinthProjectDetails {
     followers: Option<u64>,
     follows: Option<u64>,
     categories: Option<Vec<String>>,
+    #[serde(default)]
+    display_categories: Option<Vec<String>>,
+    #[serde(default)]
+    published: Option<String>,
+    #[serde(default)]
+    updated: Option<String>,
+    #[serde(default)]
+    color: Option<u32>,
     #[serde(default)]
     license: Option<serde_json::Value>,
     #[serde(default)]
@@ -783,5 +1176,75 @@ mod tests {
         assert_eq!(index.files.len(), 1);
         assert_eq!(index.files[0].path, "mods/test-mod.jar");
         assert_eq!(index.files[0].file_size, Some(1024));
+    }
+
+    #[test]
+    fn test_modpack_info_metadata_helpers() {
+        let info = ModpackInfo {
+            id: "abc".to_string(),
+            slug: "test-pack".to_string(),
+            title: "Test Pack".to_string(),
+            description: "Desc".to_string(),
+            icon_url: None,
+            author: Some("Author".to_string()),
+            downloads: 1000,
+            follows: 50,
+            categories: vec!["fabric".to_string(), "optimization".to_string()],
+            display_categories: vec![
+                "fabric".to_string(),
+                "optimization".to_string(),
+                "kitchen-sink".to_string(),
+                "adventure".to_string(),
+            ],
+            versions: vec![
+                "1.20.1".to_string(),
+                "1.21.4".to_string(),
+                "25w02a".to_string(),
+            ],
+            date_modified: None,
+            date_created: None,
+            color: None,
+            latest_version_name: None,
+            latest_version_id: None,
+        };
+
+        assert_eq!(info.loaders(), vec!["Fabric"]);
+        assert_eq!(info.genre_labels(2), vec!["Optimization", "Kitchen Sink"]);
+        assert_eq!(info.latest_game_version(), Some("1.21.4"));
+    }
+
+    #[test]
+    fn test_search_cache_key_normalizes_categories() {
+        let q1 = ModpackQuery {
+            text: "create".to_string(),
+            sort: ModpackSort::Updated,
+            game_version: Some("1.20.1".to_string()),
+            loader: Some(ModLoader::Forge),
+            categories: vec!["technology".to_string(), "adventure".to_string()],
+            limit: 24,
+            offset: 0,
+        };
+        let mut q2 = q1.clone();
+        q2.categories.reverse();
+        assert_eq!(build_search_cache_key(&q1), build_search_cache_key(&q2));
+    }
+
+    #[test]
+    fn test_search_page_has_more() {
+        let page = ModpackSearchPage {
+            items: Vec::new(),
+            offset: 0,
+            limit: 12,
+            total_hits: 100,
+        };
+        assert!(page.has_more());
+
+        let last_page = ModpackSearchPage {
+            items: Vec::new(),
+            offset: 100,
+            limit: 12,
+            total_hits: 100,
+        };
+        assert!(!last_page.has_more());
     }
 }

@@ -35,6 +35,7 @@ pub enum AppMsg {
     OpenPlaytime,
     RefreshPlaytime,
     PlaytimeDataReady(PlaytimeManager, Vec<(String, String, u64, bool)>), // manager, (id, name, seconds, is_detected)
+    PlaytimeSubpageChanged(Option<String>),
     ConfigUpdated(Config),
     SetRedactConsoleLogs(bool),
     SelectInstance(usize),
@@ -84,7 +85,6 @@ pub enum AppMsg {
     /// Apply a specific icon file to an instance (e.g. from recents).
     ApplyIconPath(usize, PathBuf),
 
-    ToggleDiscoverSearch,
     DiscoverSearchChanged(String),
     RefreshDiscover,
 
@@ -95,6 +95,8 @@ pub enum AppMsg {
     OverviewBack,
     GoBack,
     ShowOverview,
+    InstancePagePopped,
+    GroupPagePopped,
     ToggleSidebar,
     CreateGroupRequest,
     ConfirmCreateGroup(String),

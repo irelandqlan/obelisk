@@ -22,6 +22,15 @@ impl AppModel {
         self.active_sidebar_page = SidebarPage::InstanceDetails;
         self.sidebar
             .emit(SidebarInput::SetSelected(SidebarPage::Library));
+        if self
+            .library_nav_view
+            .visible_page()
+            .and_then(|p| p.tag())
+            .as_deref()
+            != Some("instance_details")
+        {
+            self.library_nav_view.push_by_tag("instance_details");
+        }
         if self.split_view.is_collapsed() {
             self.split_view.set_show_sidebar(false);
         }
@@ -87,6 +96,15 @@ impl AppModel {
         self.loading_instances = true;
         self.overview_grid.emit(OverviewInput::SetLoading(true));
         self.active_sidebar_page = SidebarPage::Library;
+        if self
+            .library_nav_view
+            .visible_page()
+            .and_then(|p| p.tag())
+            .as_deref()
+            != Some("root")
+        {
+            self.library_nav_view.pop_to_tag("root");
+        }
         self.sidebar
             .emit(SidebarInput::SetSelected(SidebarPage::Library));
         if let Some(path) = &self.config.instances_path {
@@ -270,6 +288,12 @@ impl AppModel {
         self.overview_grid.emit(OverviewInput::SetLoading(false));
         let old_selection = self.selected_instance;
         self.instances = instances;
+        let instance_names: Vec<String> = self.instances.iter().map(|i| i.name.clone()).collect();
+        self.discover_view.emit(
+            crate::frontend::views::discover::DiscoverInput::UpdateInstalledInstances(
+                instance_names,
+            ),
+        );
         self.playtime_manager.ensure_initialized(&self.instances);
 
         if let Some(path) = &self.config.instances_path {
@@ -284,6 +308,15 @@ impl AppModel {
             } else {
                 self.selected_instance = None;
                 self.active_sidebar_page = SidebarPage::Library;
+                if self
+                    .library_nav_view
+                    .visible_page()
+                    .and_then(|p| p.tag())
+                    .as_deref()
+                    != Some("root")
+                {
+                    self.library_nav_view.pop_to_tag("root");
+                }
                 self.sidebar
                     .emit(SidebarInput::SetSelected(SidebarPage::Library));
             }
@@ -400,6 +433,15 @@ impl AppModel {
         }
         self.selected_instance = None;
         self.active_sidebar_page = SidebarPage::Library;
+        if self
+            .library_nav_view
+            .visible_page()
+            .and_then(|p| p.tag())
+            .as_deref()
+            == Some("instance_details")
+        {
+            self.library_nav_view.pop();
+        }
         self.sidebar
             .emit(SidebarInput::SetSelected(SidebarPage::Library));
         self.rebuild_overview();

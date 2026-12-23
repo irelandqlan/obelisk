@@ -92,18 +92,9 @@ impl AppModel {
                     );
                 }
             }
-            DiscoverOutput::DetailsOpened => {
-                self.discover_details_open = true;
-                if let Some(ref d) = self.discover_view.model().selected_details {
-                    self.discover_details_title = d.info.title.clone();
-                } else {
-                    self.discover_details_title = "Modpack Details".to_string();
-                }
-            }
-            DiscoverOutput::DetailsClosed => {
-                self.discover_details_open = false;
-                self.discover_details_title = String::new();
-            }
+            DiscoverOutput::SubpageChanged(_)
+            | DiscoverOutput::DetailsOpened
+            | DiscoverOutput::DetailsClosed => {}
         }
     }
 

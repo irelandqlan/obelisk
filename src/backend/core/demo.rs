@@ -30,6 +30,7 @@ pub fn create_demo_config() -> Config {
         sort_by: SortBy::LastPlayed,
         is_demo: true,
         redact_console_logs: true,
+        auto_load_external_images: false,
     }
 }
 
@@ -246,6 +247,51 @@ pub fn create_demo_playtime() -> PlaytimeManager {
         ("redstone-lab", "Redstone Lab", 6 * 3600, 4),
     ];
 
+    let mut daily_by_instance: HashMap<&str, std::collections::BTreeMap<String, u64>> =
+        HashMap::new();
+    let mut longest_by_instance: HashMap<&str, u64> = HashMap::new();
+    let mut last_dur_by_instance: HashMap<&str, u64> = HashMap::new();
+
+    // Generate daily sessions over the past 14 days
+    let daily_durations = [
+        ("fabulously-optimized", 0, 7200),  // Today: 2 hrs
+        ("create-astral", 0, 3600),         // Today: 1 hr
+        ("fabulously-optimized", 1, 10800), // Yesterday: 3 hrs
+        ("cobblemon", 1, 5400),             // Yesterday: 1.5 hrs
+        ("create-astral", 2, 7200),         // 2 days ago: 2 hrs
+        ("vanilla-1-21-4", 2, 3600),        // 2 days ago: 1 hr
+        ("fabulously-optimized", 3, 14400), // 3 days ago: 4 hrs
+        ("redstone-lab", 4, 7200),          // 4 days ago: 2 hrs
+        ("create-astral", 5, 9000),         // 5 days ago: 2.5 hrs
+        ("cobblemon", 6, 10800),            // 6 days ago: 3 hrs
+        ("fabulously-optimized", 8, 5400),
+        ("fabulously-optimized", 10, 9000),
+        ("fabulously-optimized", 13, 3600),
+    ];
+
+    for (id, days_ago, dur) in daily_durations {
+        let start = now - Duration::days(days_ago) - Duration::seconds(dur as i64);
+        let end = now - Duration::days(days_ago);
+        let date_key = end
+            .with_timezone(&chrono::Local)
+            .format("%Y-%m-%d")
+            .to_string();
+        *daily_by_instance
+            .entry(id)
+            .or_default()
+            .entry(date_key)
+            .or_insert(0) += dur;
+        let longest = longest_by_instance.entry(id).or_insert(0);
+        *longest = (*longest).max(dur);
+        last_dur_by_instance.entry(id).or_insert(dur);
+        sessions.push(PlaySession {
+            instance_id: id.to_string(),
+            start_time: start,
+            end_time: end,
+            duration_seconds: dur,
+        });
+    }
+
     for (id, name, total_secs, count) in &defs {
         instances.insert(
             id.to_string(),
@@ -255,33 +301,11 @@ pub fn create_demo_playtime() -> PlaytimeManager {
                 session_count: *count,
                 last_played: Some(now - Duration::hours(2)),
                 first_played: Some(now - Duration::days(45)),
+                longest_session: longest_by_instance.get(id).copied().unwrap_or(0),
+                last_session_duration: last_dur_by_instance.get(id).copied().unwrap_or(0),
+                daily_activity: daily_by_instance.remove(id).unwrap_or_default(),
             },
         );
-    }
-
-    // Generate daily sessions over the past 7 days
-    let daily_durations = [
-        ("fabulously-optimized", 0, 7200),  // Today: 2 hrs
-        ("create-astral", 0, 3600),        // Today: 1 hr
-        ("fabulously-optimized", 1, 10800), // Yesterday: 3 hrs
-        ("cobblemon", 1, 5400),            // Yesterday: 1.5 hrs
-        ("create-astral", 2, 7200),        // 2 days ago: 2 hrs
-        ("vanilla-1-21-4", 2, 3600),       // 2 days ago: 1 hr
-        ("fabulously-optimized", 3, 14400), // 3 days ago: 4 hrs
-        ("redstone-lab", 4, 7200),         // 4 days ago: 2 hrs
-        ("create-astral", 5, 9000),        // 5 days ago: 2.5 hrs
-        ("cobblemon", 6, 10800),           // 6 days ago: 3 hrs
-    ];
-
-    for (id, days_ago, dur) in daily_durations {
-        let start = now - Duration::days(days_ago) - Duration::seconds(dur as i64);
-        let end = now - Duration::days(days_ago);
-        sessions.push(PlaySession {
-            instance_id: id.to_string(),
-            start_time: start,
-            end_time: end,
-            duration_seconds: dur,
-        });
     }
 
     PlaytimeManager {

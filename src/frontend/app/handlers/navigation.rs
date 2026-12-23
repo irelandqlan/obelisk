@@ -71,7 +71,7 @@ impl AppModel {
         self.active_sidebar_page = SidebarPage::Assets;
         self.sidebar
             .emit(SidebarInput::SetSelected(SidebarPage::Assets));
-        self.active_asset_subpage = None;
+        self.asset_view.emit(AssetInput::ShowCategoriesPage);
         sender.input(AppMsg::RefreshAssets);
     }
 
@@ -101,9 +101,7 @@ impl AppModel {
         ));
     }
 
-    pub(crate) fn handle_asset_subpage_changed(&mut self, subtitle: Option<String>) {
-        self.active_asset_subpage = subtitle;
-    }
+    pub(crate) fn handle_asset_subpage_changed(&mut self, _subtitle: Option<String>) {}
 
     pub(crate) fn handle_open_playtime(&mut self, sender: &ComponentSender<AppModel>) {
         self.active_sidebar_page = SidebarPage::Playtime;
@@ -159,20 +157,17 @@ impl AppModel {
             .emit(PlaytimeInput::UpdateData(manager, data));
     }
 
+    pub(crate) fn handle_playtime_subpage_changed(&mut self, _title: Option<String>) {}
+
     pub(crate) fn handle_toggle_sidebar(&self) {
         let current = self.split_view.shows_sidebar();
         self.split_view.set_show_sidebar(!current);
     }
 
-    pub(crate) fn handle_toggle_discover_search(&mut self) {
-        let active = self.discover_search_bar.is_search_mode();
-        self.discover_search_bar.set_search_mode(!active);
-    }
-
-    pub(crate) fn handle_discover_search_changed(&mut self, query: String) {
-        self.discover_search_query = query.clone();
-        self.discover_view
-            .emit(crate::frontend::views::discover::DiscoverInput::Search(query));
+    pub(crate) fn handle_discover_search_changed(&self, query: String) {
+        self.discover_view.emit(
+            crate::frontend::views::discover::DiscoverInput::SearchDraftChanged(query),
+        );
     }
 
     pub(crate) fn handle_refresh_discover(&self) {
@@ -186,20 +181,33 @@ impl AppModel {
                 self.active_sidebar_page = page;
                 self.sidebar.emit(SidebarInput::SetSelected(page));
                 if page != SidebarPage::Discover {
-                    self.discover_search_bar.set_search_mode(false);
+                    self.discover_view.model().close_search_bar();
                 }
                 if self.split_view.is_collapsed() {
                     self.split_view.set_show_sidebar(false);
                 }
 
                 match page {
-                    SidebarPage::Library => self.selected_instance = None,
+                    SidebarPage::Library => {
+                        self.selected_instance = None;
+                        if self
+                            .library_nav_view
+                            .visible_page()
+                            .and_then(|p| p.tag())
+                            .as_deref()
+                            == Some("instance_details")
+                        {
+                            self.library_nav_view.pop();
+                        }
+                    }
                     SidebarPage::Discover => self.selected_instance = None,
                     SidebarPage::Assets => sender.input(AppMsg::RefreshAssets),
                     SidebarPage::Playtime => sender.input(AppMsg::RefreshPlaytime),
                     SidebarPage::Accounts => {
                         self.selected_instance = None;
-                        sender.input(AppMsg::RefreshAccountsRequest);
+                        self.account_view.emit(
+                            crate::frontend::views::account::AccountInput::RefreshIfNeeded,
+                        );
                     }
                     _ => {}
                 }
@@ -228,10 +236,34 @@ impl AppModel {
             OverviewOutput::ApplyDefaultIcon(idx) => sender.input(AppMsg::ApplyDefaultIcon(idx)),
             OverviewOutput::ShareInstance(idx) => sender.input(AppMsg::ShareInstance(idx)),
             OverviewOutput::LayoutModeChanged(mode) => self.overview_layout = mode,
+            OverviewOutput::ToggleLayout => sender.input(AppMsg::ToggleOverviewLayout),
+            OverviewOutput::SortByChanged(sort_by) => {
+                sender.input(AppMsg::SetOverviewSortBy(sort_by))
+            }
+            OverviewOutput::Refresh => sender.input(AppMsg::RefreshInstances),
             OverviewOutput::AddInstance(tg) => sender.input(AppMsg::AddInstance(tg)),
             OverviewOutput::ImportInstance => sender.input(AppMsg::ImportRequest),
             OverviewOutput::CreateGroup => sender.input(AppMsg::CreateGroupRequest),
             OverviewOutput::FolderChanged(folder_opt) => {
+                if folder_opt.is_some() {
+                    if self
+                        .library_nav_view
+                        .visible_page()
+                        .and_then(|p| p.tag())
+                        .as_deref()
+                        == Some("root")
+                    {
+                        self.library_nav_view.push_by_tag("group");
+                    }
+                } else if self
+                    .library_nav_view
+                    .visible_page()
+                    .and_then(|p| p.tag())
+                    .as_deref()
+                    == Some("group")
+                {
+                    self.library_nav_view.pop_to_tag("root");
+                }
                 self.current_folder = folder_opt.clone();
                 let groups = self
                     .groups
@@ -260,22 +292,40 @@ impl AppModel {
                 sender.input(AppMsg::OverviewBack);
             }
         } else if self.active_sidebar_page == SidebarPage::Assets {
-            if self.active_asset_subpage.is_some() {
-                self.asset_view.emit(AssetInput::ShowCategoriesPage);
-            }
+            self.asset_view.emit(AssetInput::ShowCategoriesPage);
+        } else if self.active_sidebar_page == SidebarPage::Playtime {
+            self.playtime_view.emit(PlaytimeInput::CloseDetails);
         } else if self.active_sidebar_page == SidebarPage::Discover {
-            if self.discover_details_open {
-                self.discover_view
-                    .emit(crate::frontend::views::discover::DiscoverInput::CloseDetails);
-            }
+            self.discover_view
+                .emit(crate::frontend::views::discover::DiscoverInput::CloseDetails);
         }
     }
 
     pub(crate) fn handle_show_overview(&mut self) {
         self.active_sidebar_page = SidebarPage::Library;
         self.selected_instance = None;
+        if self
+            .library_nav_view
+            .visible_page()
+            .and_then(|p| p.tag())
+            .as_deref()
+            == Some("instance_details")
+        {
+            self.library_nav_view.pop();
+        }
         self.sidebar
             .emit(SidebarInput::SetSelected(SidebarPage::Library));
+    }
+
+    pub(crate) fn handle_instance_page_popped(&mut self) {
+        self.active_sidebar_page = SidebarPage::Library;
+        self.selected_instance = None;
+        self.sidebar
+            .emit(SidebarInput::SetSelected(SidebarPage::Library));
+    }
+
+    pub(crate) fn handle_group_page_popped(&mut self) {
+        self.overview_grid.emit(OverviewInput::PoppedGroup);
     }
 
     pub(crate) fn handle_set_narrow(&mut self, narrow: bool) {

@@ -30,7 +30,7 @@ use crate::frontend::views::instance::{
     InstanceConsole, InstanceEditorTab, InstanceSettingsTab, InstanceSummary,
 };
 use crate::frontend::views::library::{LayoutMode, OverviewGrid};
-use crate::frontend::views::playtime::PlaytimeView;
+use crate::frontend::views::playtime::{PlaytimeOutput, PlaytimeView};
 use crate::frontend::views::settings::{SettingsDialog, SettingsOutput};
 use crate::frontend::views::sidebar::{SidebarList, SidebarPage};
 use adw::prelude::*;
@@ -225,589 +225,156 @@ impl SimpleComponent for AppModel {
 
                         // ── Content Area ─────────────────────────────────
                         #[wrap(Some)]
-                        set_content = &adw::ToolbarView {
-                            add_top_bar = &adw::HeaderBar {
-                                    #[wrap(Some)]
-                                    set_title_widget = &gtk::Stack {
-                                        add_named[Some("normal")] = &gtk::Box {
-                                            set_orientation: gtk::Orientation::Horizontal,
-                                            set_spacing: 6,
-                                            set_halign: gtk::Align::Center,
+                        set_content = &gtk::Stack {
+                            set_vexpand: true,
+                            set_transition_type: gtk::StackTransitionType::None,
 
-                                            #[name = "header_title"]
-                                            adw::WindowTitle {
-                                                #[watch]
-                                                set_title: match model.active_sidebar_page {
-                                                    SidebarPage::Library => if let Some(ref folder) = model.current_folder {
-                                                        folder
-                                                    } else {
-                                                        "Library"
-                                                    },
-                                                    SidebarPage::Discover => if model.discover_details_open {
-                                                        &model.discover_details_title
-                                                    } else {
-                                                        "Discover Modpacks"
-                                                    },
-                                                    SidebarPage::Accounts => "Account Management",
-                                                    SidebarPage::Playtime => "Playtime Analytics",
-                                                    SidebarPage::Assets => match &model.active_asset_subpage {
-                                                        Some(sub) => sub.as_str(),
-                                                        None => "Asset Manager",
-                                                    },
-                                                    SidebarPage::InstanceDetails => {
-                                                        if let Some(idx) = model.selected_instance {
+                            #[name = "library_nav_view"]
+                            add_named[Some("library")] = &adw::NavigationView {
+                                add = &adw::NavigationPage {
+                                    set_tag: Some("instance_details"),
+                                    #[watch]
+                                    set_title: if let Some(idx) = model.selected_instance {
+                                        model.instances.get(idx).map(|i| i.name.as_str()).unwrap_or("Instance")
+                                    } else {
+                                        "Instance"
+                                    },
+
+                                    #[wrap(Some)]
+                                    set_child = &adw::ToolbarView {
+                                        #[watch]
+                                        set_reveal_bottom_bars: model.is_narrow || model.split_view.is_collapsed(),
+
+                                        add_top_bar = &adw::HeaderBar {
+                                            #[wrap(Some)]
+                                            set_title_widget = &gtk::Stack {
+                                                set_hhomogeneous: false,
+                                                set_vhomogeneous: false,
+
+                                                add_named[Some("normal")] = &gtk::Box {
+                                                    set_orientation: gtk::Orientation::Horizontal,
+                                                    set_spacing: 6,
+                                                    set_halign: gtk::Align::Center,
+
+                                                    #[name = "header_title"]
+                                                    adw::WindowTitle {
+                                                        #[watch]
+                                                        set_title: if let Some(idx) = model.selected_instance {
                                                             model.instances.get(idx).map(|i| i.name.as_str()).unwrap_or("Instance")
                                                         } else {
                                                             "Instance"
-                                                        }
+                                                        },
                                                     },
                                                 },
+
+                                                #[name = "instance_switcher"]
+                                                add_named[Some("switcher")] = &adw::ViewSwitcher {
+                                                    set_policy: adw::ViewSwitcherPolicy::Wide,
+                                                },
+
                                                 #[watch]
-                                                set_subtitle: match model.active_sidebar_page {
-                                                    SidebarPage::Library => if model.current_folder.is_some() {
-                                                        "Group Folder"
-                                                    } else {
-                                                        ""
-                                                    },
-                                                    SidebarPage::Discover => if model.discover_details_open {
-                                                        "Modrinth Modpack"
-                                                    } else {
-                                                        "Modrinth & External Catalog"
-                                                    },
-                                                    SidebarPage::Accounts => "Microsoft & Local Profiles",
-                                                    SidebarPage::Playtime => "Gameplay Statistics & History",
-                                                    SidebarPage::Assets => match &model.active_asset_subpage {
-                                                        Some(_) => "Asset Manager",
-                                                        None => "Shared & Local Content Storage",
-                                                    },
-                                                    SidebarPage::InstanceDetails => "",
+                                                set_visible_child_name: if !model.is_narrow && !model.split_view.is_collapsed() {
+                                                    "switcher"
+                                                } else {
+                                                    "normal"
                                                 },
+                                            },
+
+                                            pack_start = &gtk::Button {
+                                                #[watch]
+                                                set_visible: model.has_selected_mismatch(),
+                                                set_icon_name: "dialog-warning-symbolic",
+                                                set_has_frame: false,
+                                                set_tooltip_text: Some("Mismatch detected between installed mods and the instance version/loader."),
+                                                add_css_class: "warning",
                                             },
                                         },
 
-                                        #[name = "instance_switcher"]
-                                        add_named[Some("switcher")] = &adw::ViewSwitcher {
-                                            set_policy: adw::ViewSwitcherPolicy::Wide,
+                                        #[name = "detail_stack"]
+                                        #[wrap(Some)]
+                                        set_content = &adw::ViewStack {
+                                            set_vexpand: true,
+
+                                            #[name = "summary_tab"]
+                                            add_titled_with_icon[Some("summary"), "Summary", "dialog-information-symbolic"] = &adw::Bin {
+                                                set_tooltip_text: Some("Instance overview and quick actions"),
+                                                #[wrap(Some)]
+                                                set_child = model.instance_summary.widget(),
+                                            },
+
+                                            #[name = "editor_tab"]
+                                            add_titled_with_icon[Some("editor"), "Editor", "document-edit-symbolic"] = &adw::Bin {
+                                                set_tooltip_text: Some("Edit instance files and configuration"),
+                                                #[wrap(Some)]
+                                                set_child = model.instance_editor_tab.widget(),
+                                            },
+
+                                            #[name = "settings_tab"]
+                                            add_titled_with_icon[Some("settings"), "Settings", "emblem-system-symbolic"] = &adw::Bin {
+                                                set_tooltip_text: Some("Configure instance settings"),
+                                                #[wrap(Some)]
+                                                set_child = model.instance_settings_tab.widget(),
+                                            },
+
+                                            #[name = "console_tab"]
+                                            add_titled_with_icon[Some("console"), "Console", "utilities-terminal-symbolic"] = &adw::Bin {
+                                                set_tooltip_text: Some("View instance console logs and output"),
+                                                #[wrap(Some)]
+                                                set_child = model.instance_console.widget(),
+                                            },
+
+                                            #[watch]
+                                            set_visible_child_name: if model.active_tab.is_empty() { "summary" } else { &model.active_tab },
                                         },
 
-                                        #[watch]
-                                        set_visible_child_name: if model.active_sidebar_page == SidebarPage::InstanceDetails && !model.is_narrow && !model.split_view.is_collapsed() {
-                                            "switcher"
-                                        } else {
-                                            "normal"
+                                        #[name = "instance_view_switcher_bar"]
+                                        add_bottom_bar = &adw::ViewSwitcherBar {
+                                            set_reveal: true,
+                                            #[watch]
+                                            set_visible: model.is_narrow || model.split_view.is_collapsed(),
                                         },
                                     },
+                                },
+                            },
 
-                                    #[name = "open_sidebar_btn"]
+                            add_named[Some("discover")] = model.discover_view.widget(),
+
+                            add_named[Some("accounts")] = &adw::ToolbarView {
+                                add_top_bar = &adw::HeaderBar {
+                                    #[name = "accounts_sidebar_toggle"]
                                     pack_start = &gtk::ToggleButton {
                                         set_icon_name: "sidebar-show-symbolic",
                                         set_tooltip_text: Some("Toggle sidebar"),
                                     },
 
-                                    pack_start = &gtk::Button {
-                                        #[watch]
-                                        set_visible: model.active_sidebar_page == SidebarPage::InstanceDetails || (model.active_sidebar_page == SidebarPage::Assets && model.active_asset_subpage.is_some()) || (model.active_sidebar_page == SidebarPage::Discover && model.discover_details_open) || (model.active_sidebar_page == SidebarPage::Library && model.current_folder.is_some()),
-                                        set_icon_name: "go-previous-symbolic",
-                                        set_tooltip_text: Some("Go back"),
-                                        connect_clicked => AppMsg::GoBack,
-                                    },
-
-                                    pack_start = &gtk::Button {
-                                        #[watch]
-                                        set_visible: model.active_sidebar_page == SidebarPage::InstanceDetails && model.has_selected_mismatch(),
-                                        set_icon_name: "dialog-warning-symbolic",
-                                        set_has_frame: false,
-                                        set_tooltip_text: Some("Mismatch detected between installed mods and the instance version/loader."),
-                                        add_css_class: "warning",
-                                    },
-
-                                    // ── Right-aligned actions (ordered right-to-left from window controls) ──
-                                    // 1. Refresh (always positioned directly adjacent to window controls)
-                                    pack_end = &gtk::Button {
-                                        #[watch]
-                                        set_visible: model.active_sidebar_page == SidebarPage::Library,
-                                        set_icon_name: "view-refresh-symbolic",
-                                        set_tooltip_text: Some("Reload all instances from disk"),
-                                        connect_clicked => AppMsg::RefreshInstances,
+                                    #[wrap(Some)]
+                                    set_title_widget = &adw::WindowTitle {
+                                        set_title: "Account Management",
                                     },
 
                                     pack_end = &gtk::Button {
-                                        #[watch]
-                                        set_visible: model.active_sidebar_page == SidebarPage::Discover && !model.discover_details_open,
-                                        set_icon_name: "view-refresh-symbolic",
-                                        set_tooltip_text: Some("Refresh Discover modpacks"),
-                                        connect_clicked => AppMsg::RefreshDiscover,
-                                    },
-
-                                    pack_end = &gtk::Button {
-                                        #[watch]
-                                        set_visible: model.active_sidebar_page == SidebarPage::Assets,
-                                        set_icon_name: "view-refresh-symbolic",
-                                        set_tooltip_text: Some("Scan and refresh assets"),
-                                        connect_clicked => AppMsg::RefreshAssets,
-                                    },
-
-                                    pack_end = &gtk::Button {
-                                        #[watch]
-                                        set_visible: model.active_sidebar_page == SidebarPage::Playtime,
-                                        set_icon_name: "view-refresh-symbolic",
-                                        set_tooltip_text: Some("Refresh Playtime data"),
-                                        connect_clicked => AppMsg::RefreshPlaytime,
-                                    },
-
-                                    pack_end = &gtk::Button {
-                                        #[watch]
-                                        set_visible: model.active_sidebar_page == SidebarPage::Accounts,
                                         set_icon_name: "view-refresh-symbolic",
                                         set_tooltip_text: Some("Refresh accounts"),
                                         connect_clicked => AppMsg::RefreshAccountsRequest,
                                     },
-
-                                    // 2. Discover search toggle
-                                    #[name = "discover_search_btn"]
-                                    pack_end = &gtk::ToggleButton {
-                                        #[watch]
-                                        set_visible: model.active_sidebar_page == SidebarPage::Discover && !model.discover_details_open,
-                                        set_icon_name: "edit-find-symbolic",
-                                        set_tooltip_text: Some("Search modpacks"),
-                                    },
-
-                                    // 3. Layout & Sort SplitButton (Library)
-                                    pack_end = &adw::SplitButton {
-                                        #[watch]
-                                        set_visible: model.active_sidebar_page == SidebarPage::Library && !model.is_narrow,
-                                        #[watch]
-                                        set_icon_name: if model.overview_layout == LayoutMode::Grid {
-                                            "view-list-symbolic"
-                                        } else {
-                                            "view-grid-symbolic"
-                                        },
-                                        #[watch]
-                                        set_tooltip_text: Some(if model.overview_layout == LayoutMode::Grid {
-                                            "Switch to list view"
-                                        } else {
-                                            "Switch to grid view"
-                                        }),
-                                        set_dropdown_tooltip: "Sort instances",
-                                        connect_clicked => AppMsg::ToggleOverviewLayout,
-
-                                        #[wrap(Some)]
-                                        set_popover: top_sort_popover = &gtk::Popover {
-                                            set_autohide: true,
-                                            set_position: gtk::PositionType::Bottom,
-                                            #[wrap(Some)]
-                                            set_child = &gtk::Box {
-                                                set_orientation: gtk::Orientation::Vertical,
-                                                set_css_classes: &["menu-box"],
-                                                set_width_request: 180,
-
-                                                gtk::Label {
-                                                    set_label: "Sort",
-                                                    set_halign: gtk::Align::Start,
-                                                    set_css_classes: &["menu-subtitle"],
-                                                    set_margin_start: 34,
-                                                },
-
-                                                #[name = "top_sort_name_rb"]
-                                                gtk::CheckButton {
-                                                    set_label: Some("Name"),
-                                                    set_css_classes: &["flat", "menu-btn"],
-                                                    #[watch]
-                                                    set_active: model.config.sort_by == crate::config::SortBy::Alphabetical,
-                                                    connect_toggled[sender] => move |btn| {
-                                                        if btn.is_active() {
-                                                            sender.input(AppMsg::SetOverviewSortBy(crate::config::SortBy::Alphabetical));
-                                                        }
-                                                    },
-                                                },
-
-                                                #[name = "top_sort_played_rb"]
-                                                gtk::CheckButton {
-                                                    set_label: Some("Last Played"),
-                                                    set_css_classes: &["flat", "menu-btn"],
-                                                    set_group: Some(&top_sort_name_rb),
-                                                    #[watch]
-                                                    set_active: model.config.sort_by == crate::config::SortBy::LastPlayed,
-                                                    connect_toggled[sender] => move |btn| {
-                                                        if btn.is_active() {
-                                                            sender.input(AppMsg::SetOverviewSortBy(crate::config::SortBy::LastPlayed));
-                                                        }
-                                                    },
-                                                },
-
-                                                #[name = "top_sort_playtime_rb"]
-                                                gtk::CheckButton {
-                                                    set_label: Some("Playtime"),
-                                                    set_css_classes: &["flat", "menu-btn"],
-                                                    set_group: Some(&top_sort_name_rb),
-                                                    #[watch]
-                                                    set_active: model.config.sort_by == crate::config::SortBy::Playtime,
-                                                    connect_toggled[sender] => move |btn| {
-                                                        if btn.is_active() {
-                                                            sender.input(AppMsg::SetOverviewSortBy(crate::config::SortBy::Playtime));
-                                                        }
-                                                    },
-                                                },
-                                            },
-                                        },
-                                    },
-
-                                    // 5. Add new instance or group (Library)
-                                    pack_end = &gtk::MenuButton {
-                                        #[watch]
-                                        set_visible: model.active_sidebar_page == SidebarPage::Library && !model.is_narrow,
-                                        set_icon_name: "list-add-symbolic",
-                                        set_tooltip_text: Some("Add instance or group"),
-                                        #[wrap(Some)]
-                                        set_popover: top_add_popover = &gtk::Popover {
-                                            set_autohide: true,
-                                            set_position: gtk::PositionType::Bottom,
-                                            #[wrap(Some)]
-                                            set_child = &gtk::Box {
-                                                set_orientation: gtk::Orientation::Vertical,
-                                                set_css_classes: &["menu-box"],
-                                                set_width_request: 180,
-
-                                                gtk::Button {
-                                                    set_has_frame: false,
-                                                    set_css_classes: &["flat", "menu-btn"],
-                                                    #[wrap(Some)]
-                                                    set_child = &gtk::Box {
-                                                        set_orientation: gtk::Orientation::Horizontal,
-                                                        set_spacing: 12,
-                                                        gtk::Image {
-                                                            set_icon_name: Some("list-add-symbolic"),
-                                                        },
-                                                        gtk::Label {
-                                                            set_label: "Add Instance...",
-                                                            set_hexpand: true,
-                                                            set_halign: gtk::Align::Start,
-                                                        },
-                                                    },
-                                                    connect_clicked[sender, top_add_popover] => move |_| {
-                                                        top_add_popover.popdown();
-                                                        sender.input(AppMsg::HeaderAddInstance);
-                                                    },
-                                                },
-
-                                                gtk::Button {
-                                                    set_has_frame: false,
-                                                    set_css_classes: &["flat", "menu-btn"],
-                                                    #[wrap(Some)]
-                                                    set_child = &gtk::Box {
-                                                        set_orientation: gtk::Orientation::Horizontal,
-                                                        set_spacing: 12,
-                                                        gtk::Image {
-                                                            set_icon_name: Some("document-open-symbolic"),
-                                                        },
-                                                        gtk::Label {
-                                                            set_label: "Import Instance...",
-                                                            set_hexpand: true,
-                                                            set_halign: gtk::Align::Start,
-                                                        },
-                                                    },
-                                                    connect_clicked[sender, top_add_popover] => move |_| {
-                                                        top_add_popover.popdown();
-                                                        sender.input(AppMsg::ImportRequest);
-                                                    },
-                                                },
-
-                                                gtk::Separator {
-                                                    set_margin_top: 4,
-                                                    set_margin_bottom: 4,
-                                                },
-
-                                                gtk::Button {
-                                                    set_has_frame: false,
-                                                    set_css_classes: &["flat", "menu-btn"],
-                                                    #[wrap(Some)]
-                                                    set_child = &gtk::Box {
-                                                        set_orientation: gtk::Orientation::Horizontal,
-                                                        set_spacing: 12,
-                                                        gtk::Image {
-                                                            set_icon_name: Some("folder-new-symbolic"),
-                                                        },
-                                                        gtk::Label {
-                                                            set_label: "New Group...",
-                                                            set_hexpand: true,
-                                                            set_halign: gtk::Align::Start,
-                                                        },
-                                                    },
-                                                    connect_clicked[sender, top_add_popover] => move |_| {
-                                                        top_add_popover.popdown();
-                                                        sender.input(AppMsg::CreateGroupRequest);
-                                                    },
-                                                },
-                                            },
-                                        },
-                                    },
-                                },
-
-                                #[name = "discover_search_bar"]
-                                add_top_bar = &gtk::SearchBar {
-                                    #[watch]
-                                    set_visible: model.active_sidebar_page == SidebarPage::Discover && !model.discover_details_open,
-                                    set_key_capture_widget: Some(&root),
-
-                                    #[wrap(Some)]
-                                    set_child: discover_search_entry = &gtk::SearchEntry {
-                                        set_placeholder_text: Some("Search Modrinth modpacks..."),
-                                        set_hexpand: true,
-                                        set_margin_start: 12,
-                                        set_margin_end: 12,
-                                        set_margin_top: 4,
-                                        set_margin_bottom: 4,
-                                        connect_search_changed[sender] => move |entry| {
-                                            sender.input(AppMsg::DiscoverSearchChanged(entry.text().to_string()));
-                                        },
-                                    },
                                 },
 
                                 #[wrap(Some)]
-                                set_content = &gtk::Box {
-                                    set_orientation: gtk::Orientation::Vertical,
-                                    set_vexpand: true,
-
-                                    gtk::Stack {
-                                        set_vexpand: true,
-                                        set_transition_type: gtk::StackTransitionType::Crossfade,
-                                        set_transition_duration: 150,
-
-                                        add_named[Some("library")] = model.overview_grid.widget(),
-                                        add_named[Some("discover")] = model.discover_view.widget(),
-                                        add_named[Some("accounts")] = model.account_view.widget(),
-                                        add_named[Some("playtime")] = model.playtime_view.widget(),
-                                        add_named[Some("assets")] = model.asset_view.widget(),
-
-                                        add_named[Some("instance")] = &gtk::Box {
-                                            set_orientation: gtk::Orientation::Vertical,
-                                            set_vexpand: true,
-
-                                            #[name = "detail_stack"]
-                                            adw::ViewStack {
-                                                set_vexpand: true,
-
-                                                #[name = "summary_tab"]
-                                                add_titled_with_icon[Some("summary"), "Summary", "dialog-information-symbolic"] = &adw::Bin {
-                                                    set_tooltip_text: Some("Instance overview and quick actions"),
-                                                    #[wrap(Some)]
-                                                    set_child = model.instance_summary.widget(),
-                                                },
-
-                                                #[name = "editor_tab"]
-                                                add_titled_with_icon[Some("editor"), "Editor", "document-edit-symbolic"] = &adw::Bin {
-                                                    set_tooltip_text: Some("Edit instance files and configuration"),
-                                                    #[wrap(Some)]
-                                                    set_child = model.instance_editor_tab.widget(),
-                                                },
-
-                                                #[name = "settings_tab"]
-                                                add_titled_with_icon[Some("settings"), "Settings", "emblem-system-symbolic"] = &adw::Bin {
-                                                    set_tooltip_text: Some("Configure instance settings"),
-                                                    #[wrap(Some)]
-                                                    set_child = model.instance_settings_tab.widget(),
-                                                },
-
-                                                #[name = "console_tab"]
-                                                add_titled_with_icon[Some("console"), "Console", "utilities-terminal-symbolic"] = &adw::Bin {
-                                                    set_tooltip_text: Some("View instance console logs and output"),
-                                                    #[wrap(Some)]
-                                                    set_child = model.instance_console.widget(),
-                                                },
-
-                                                #[watch]
-                                                set_visible_child_name: if model.active_tab.is_empty() { "summary" } else { &model.active_tab },
-                                            }
-                                        },
-
-                                        #[watch]
-                                        set_visible_child_name: match model.active_sidebar_page {
-                                            SidebarPage::Library => "library",
-                                            SidebarPage::Discover => "discover",
-                                            SidebarPage::Accounts => "accounts",
-                                            SidebarPage::Playtime => "playtime",
-                                            SidebarPage::Assets => "assets",
-                                            SidebarPage::InstanceDetails => "instance",
-                                        },
-                                    }
-                                },
-
-                                add_bottom_bar = &gtk::ActionBar {
-                                    #[watch]
-                                    set_revealed: model.active_sidebar_page == SidebarPage::Library && model.is_narrow,
-
-                                    #[name = "bottom_add_btn"]
-                                    pack_end = &gtk::MenuButton {
-                                        set_icon_name: "list-add-symbolic",
-                                        set_tooltip_text: Some("Add instance or group"),
-                                        #[wrap(Some)]
-                                        set_popover: bottom_add_popover = &gtk::Popover {
-                                            set_autohide: true,
-                                            set_position: gtk::PositionType::Top,
-                                            #[wrap(Some)]
-                                            set_child = &gtk::Box {
-                                                set_orientation: gtk::Orientation::Vertical,
-                                                set_css_classes: &["menu-box"],
-                                                set_width_request: 180,
-
-                                                gtk::Button {
-                                                    set_has_frame: false,
-                                                    set_css_classes: &["flat", "menu-btn"],
-                                                    #[wrap(Some)]
-                                                    set_child = &gtk::Box {
-                                                        set_orientation: gtk::Orientation::Horizontal,
-                                                        set_spacing: 12,
-                                                        gtk::Image {
-                                                            set_icon_name: Some("list-add-symbolic"),
-                                                        },
-                                                        gtk::Label {
-                                                            set_label: "Add Instance...",
-                                                            set_hexpand: true,
-                                                            set_halign: gtk::Align::Start,
-                                                        },
-                                                    },
-                                                    connect_clicked[sender, bottom_add_popover] => move |_| {
-                                                        bottom_add_popover.popdown();
-                                                        sender.input(AppMsg::HeaderAddInstance);
-                                                    },
-                                                },
-
-                                                gtk::Button {
-                                                    set_has_frame: false,
-                                                    set_css_classes: &["flat", "menu-btn"],
-                                                    #[wrap(Some)]
-                                                    set_child = &gtk::Box {
-                                                        set_orientation: gtk::Orientation::Horizontal,
-                                                        set_spacing: 12,
-                                                        gtk::Image {
-                                                            set_icon_name: Some("document-open-symbolic"),
-                                                        },
-                                                        gtk::Label {
-                                                            set_label: "Import Instance...",
-                                                            set_hexpand: true,
-                                                            set_halign: gtk::Align::Start,
-                                                        },
-                                                    },
-                                                    connect_clicked[sender, bottom_add_popover] => move |_| {
-                                                        bottom_add_popover.popdown();
-                                                        sender.input(AppMsg::ImportRequest);
-                                                    },
-                                                },
-
-                                                gtk::Separator {
-                                                    set_margin_top: 4,
-                                                    set_margin_bottom: 4,
-                                                },
-
-                                                gtk::Button {
-                                                    set_has_frame: false,
-                                                    set_css_classes: &["flat", "menu-btn"],
-                                                    #[wrap(Some)]
-                                                    set_child = &gtk::Box {
-                                                        set_orientation: gtk::Orientation::Horizontal,
-                                                        set_spacing: 12,
-                                                        gtk::Image {
-                                                            set_icon_name: Some("folder-new-symbolic"),
-                                                        },
-                                                        gtk::Label {
-                                                            set_label: "New Group...",
-                                                            set_hexpand: true,
-                                                            set_halign: gtk::Align::Start,
-                                                        },
-                                                    },
-                                                    connect_clicked[sender, bottom_add_popover] => move |_| {
-                                                        bottom_add_popover.popdown();
-                                                        sender.input(AppMsg::CreateGroupRequest);
-                                                    },
-                                                },
-                                            },
-                                        },
-                                    },
-
-                                    pack_end = &adw::SplitButton {
-                                        #[watch]
-                                        set_icon_name: if model.overview_layout == LayoutMode::Grid {
-                                            "view-list-symbolic"
-                                        } else {
-                                            "view-grid-symbolic"
-                                        },
-                                        #[watch]
-                                        set_tooltip_text: Some(if model.overview_layout == LayoutMode::Grid {
-                                            "Switch to list view"
-                                        } else {
-                                            "Switch to grid view"
-                                        }),
-                                        set_dropdown_tooltip: "Sort instances",
-                                        connect_clicked => AppMsg::ToggleOverviewLayout,
-
-                                        #[wrap(Some)]
-                                        set_popover: bottom_sort_popover = &gtk::Popover {
-                                            set_autohide: true,
-                                            set_position: gtk::PositionType::Top,
-                                            #[wrap(Some)]
-                                            set_child = &gtk::Box {
-                                                set_orientation: gtk::Orientation::Vertical,
-                                                set_css_classes: &["menu-box"],
-                                                set_width_request: 180,
-
-                                                gtk::Label {
-                                                    set_label: "Sort",
-                                                    set_halign: gtk::Align::Start,
-                                                    set_css_classes: &["menu-subtitle"],
-                                                    set_margin_start: 34,
-                                                },
-
-                                                #[name = "bottom_sort_name_rb"]
-                                                gtk::CheckButton {
-                                                    set_label: Some("Name"),
-                                                    set_css_classes: &["flat", "menu-btn"],
-                                                    #[watch]
-                                                    set_active: model.config.sort_by == crate::config::SortBy::Alphabetical,
-                                                    connect_toggled[sender] => move |btn| {
-                                                        if btn.is_active() {
-                                                            sender.input(AppMsg::SetOverviewSortBy(crate::config::SortBy::Alphabetical));
-                                                        }
-                                                    },
-                                                },
-
-                                                #[name = "bottom_sort_played_rb"]
-                                                gtk::CheckButton {
-                                                    set_label: Some("Last Played"),
-                                                    set_css_classes: &["flat", "menu-btn"],
-                                                    set_group: Some(&bottom_sort_name_rb),
-                                                    #[watch]
-                                                    set_active: model.config.sort_by == crate::config::SortBy::LastPlayed,
-                                                    connect_toggled[sender] => move |btn| {
-                                                        if btn.is_active() {
-                                                            sender.input(AppMsg::SetOverviewSortBy(crate::config::SortBy::LastPlayed));
-                                                        }
-                                                    },
-                                                },
-
-                                                #[name = "bottom_sort_playtime_rb"]
-                                                gtk::CheckButton {
-                                                    set_label: Some("Playtime"),
-                                                    set_css_classes: &["flat", "menu-btn"],
-                                                    set_group: Some(&bottom_sort_name_rb),
-                                                    #[watch]
-                                                    set_active: model.config.sort_by == crate::config::SortBy::Playtime,
-                                                    connect_toggled[sender] => move |btn| {
-                                                        if btn.is_active() {
-                                                            sender.input(AppMsg::SetOverviewSortBy(crate::config::SortBy::Playtime));
-                                                        }
-                                                    },
-                                                },
-                                            },
-                                        },
-                                    },
-                                },
-
-                                #[name = "instance_view_switcher_bar"]
-                                add_bottom_bar = &adw::ViewSwitcherBar {
-                                    #[watch]
-                                    set_reveal: model.active_sidebar_page == SidebarPage::InstanceDetails && (model.is_narrow || model.split_view.is_collapsed()),
-                                },
+                                set_content = model.account_view.widget(),
                             },
+
+                            add_named[Some("playtime")] = model.playtime_view.widget(),
+                            add_named[Some("assets")] = model.asset_view.widget(),
+
+                            #[watch]
+                            set_visible_child_name: match model.active_sidebar_page {
+                                SidebarPage::Library | SidebarPage::InstanceDetails => "library",
+                                SidebarPage::Discover => "discover",
+                                SidebarPage::Accounts => "accounts",
+                                SidebarPage::Playtime => "playtime",
+                                SidebarPage::Assets => "assets",
+                            },
+                        },
                         }
                     }
                 }
@@ -819,6 +386,9 @@ impl SimpleComponent for AppModel {
         root: Self::Root,
         sender: ComponentSender<Self>,
     ) -> ComponentParts<Self> {
+        crate::frontend::dialogs::description::set_auto_load_external_images(
+            config.auto_load_external_images,
+        );
         let settings_dialog = SettingsDialog::builder().launch(config.clone()).forward(
             sender.input_sender(),
             |msg| match msg {
@@ -869,8 +439,8 @@ impl SimpleComponent for AppModel {
         let playtime_view = PlaytimeView::builder().launch(()).forward(
             sender.input_sender(),
             |output| match output {
-                AppMsg::RefreshPlaytime => AppMsg::RefreshPlaytime,
-                _ => AppMsg::RefreshPlaytime,
+                PlaytimeOutput::Refresh => AppMsg::RefreshPlaytime,
+                PlaytimeOutput::SubpageChanged(title) => AppMsg::PlaytimeSubpageChanged(title),
             },
         );
 
@@ -1013,6 +583,7 @@ impl SimpleComponent for AppModel {
 
             window: root.clone(),
             split_view: adw::OverlaySplitView::new(),
+            library_nav_view: adw::NavigationView::new(),
             loading_instances: !config.is_demo,
             auth_in_progress: false,
 
@@ -1044,41 +615,68 @@ impl SimpleComponent for AppModel {
             import_loading: false,
             verifying_loading: false,
             installing_modpack: false,
-            active_asset_subpage: None,
-            discover_search_bar: gtk::SearchBar::new(),
-            discover_search_query: String::new(),
-            discover_details_open: false,
-            discover_details_title: String::new(),
         };
 
         let widgets = view_output!();
 
         model.split_view = widgets.split_view.clone();
-        model.discover_search_bar = widgets.discover_search_bar.clone();
+        model.library_nav_view = widgets.library_nav_view.clone();
 
+        // Mount OverviewGrid's pages directly in the single flat library NavigationView
         widgets
-            .discover_search_bar
-            .connect_entry(&widgets.discover_search_entry);
+            .library_nav_view
+            .add(model.overview_grid.model().root_page());
+        widgets
+            .library_nav_view
+            .add(model.overview_grid.model().group_page());
+        widgets.library_nav_view.replace_with_tags(&["root"]);
 
-        widgets
-            .discover_search_btn
-            .bind_property("active", &widgets.discover_search_bar, "search-mode-enabled")
-            .bidirectional()
-            .sync_create()
-            .build();
+        {
+            let s = sender.clone();
+            widgets
+                .library_nav_view
+                .connect_popped(move |_, page| match page.tag().as_deref() {
+                    Some("instance_details") => {
+                        s.input(AppMsg::InstancePagePopped);
+                    }
+                    Some("group") => {
+                        s.input(AppMsg::GroupPagePopped);
+                    }
+                    _ => {}
+                });
+        }
 
-        widgets
-            .split_view
-            .bind_property("collapsed", &widgets.open_sidebar_btn, "visible")
-            .sync_create()
-            .build();
+        model
+            .discover_view
+            .model()
+            .set_search_key_capture_widget(&root);
 
-        widgets
-            .split_view
-            .bind_property("show-sidebar", &widgets.open_sidebar_btn, "active")
-            .bidirectional()
-            .sync_create()
-            .build();
+        if !instances.is_empty() {
+            let names: Vec<String> = instances.iter().map(|i| i.name.clone()).collect();
+            model.discover_view.emit(
+                crate::frontend::views::discover::DiscoverInput::UpdateInstalledInstances(names),
+            );
+        }
+
+        let bind_sidebar_toggle = |btn: &gtk::ToggleButton| {
+            widgets
+                .split_view
+                .bind_property("collapsed", btn, "visible")
+                .sync_create()
+                .build();
+            widgets
+                .split_view
+                .bind_property("show-sidebar", btn, "active")
+                .bidirectional()
+                .sync_create()
+                .build();
+        };
+
+        bind_sidebar_toggle(model.overview_grid.model().sidebar_toggle());
+        bind_sidebar_toggle(model.discover_view.model().sidebar_toggle());
+        bind_sidebar_toggle(&widgets.accounts_sidebar_toggle);
+        bind_sidebar_toggle(model.playtime_view.model().sidebar_toggle());
+        bind_sidebar_toggle(model.asset_view.model().sidebar_toggle());
 
         widgets.instance_switcher.set_stack(Some(&widgets.detail_stack));
         widgets.instance_view_switcher_bar.set_stack(Some(&widgets.detail_stack));
@@ -1154,24 +752,16 @@ impl SimpleComponent for AppModel {
             .unwrap();
 
         {
-            use crate::backend::auth::account::{
-                refresh_all_accounts, verify_account_status, AccountStatus,
-            };
-            use crate::backend::auth::microsoft::AccountType;
-            let needs_refresh = !config.is_demo && config.accounts.iter().any(|a| {
-                a.account_type == AccountType::Microsoft
-                    && !a.refresh_token.is_empty()
-                    && matches!(
-                        verify_account_status(a),
-                        AccountStatus::Expired | AccountStatus::ExpiringSoon
-                    )
-            });
+            use crate::backend::auth::account::{account_needs_refresh, refresh_stale_accounts};
+            let needs_refresh = !config.is_demo
+                && config.accounts.iter().any(account_needs_refresh);
             if needs_refresh {
                 let mut config_clone = config.clone();
                 let sender_clone = sender.input_sender().clone();
                 crate::backend::core::tasks::spawn_io(move || {
-                    let _ = refresh_all_accounts(&mut config_clone);
-                    let _ = sender_clone.send(AppMsg::RefreshAccountsAll(config_clone));
+                    if refresh_stale_accounts(&mut config_clone).unwrap_or(0) > 0 {
+                        let _ = sender_clone.send(AppMsg::RefreshAccountsAll(config_clone));
+                    }
                 });
             }
         }
@@ -1196,10 +786,11 @@ impl SimpleComponent for AppModel {
             AppMsg::SidebarEvent(out) => self.handle_sidebar_event(&sender, out),
             AppMsg::OverviewEvent(out) => self.handle_overview_event(&sender, out),
             AppMsg::OverviewBack => self.handle_overview_back(),
-            AppMsg::ToggleDiscoverSearch => self.handle_toggle_discover_search(),
             AppMsg::DiscoverSearchChanged(query) => self.handle_discover_search_changed(query),
             AppMsg::GoBack => self.handle_go_back(&sender),
             AppMsg::ShowOverview => self.handle_show_overview(),
+            AppMsg::InstancePagePopped => self.handle_instance_page_popped(),
+            AppMsg::GroupPagePopped => self.handle_group_page_popped(),
             AppMsg::SetNarrow(narrow) => self.handle_set_narrow(narrow),
             AppMsg::SetOverviewLayout(mode) => self.handle_set_overview_layout(mode),
             AppMsg::SetOverviewSortBy(sort_by) => self.handle_set_overview_sort_by(sort_by),
@@ -1240,6 +831,9 @@ impl SimpleComponent for AppModel {
             AppMsg::RefreshPlaytime => self.handle_refresh_playtime(&sender),
             AppMsg::PlaytimeDataReady(manager, data) => {
                 self.handle_playtime_data_ready(manager, data)
+            }
+            AppMsg::PlaytimeSubpageChanged(title) => {
+                self.handle_playtime_subpage_changed(title)
             }
             AppMsg::ConfigUpdated(new_config) => self.handle_config_updated(&sender, new_config),
             AppMsg::SetRedactConsoleLogs(enabled) => {

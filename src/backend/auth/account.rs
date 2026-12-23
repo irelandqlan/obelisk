@@ -204,6 +204,51 @@ pub fn refresh_single_account(account: &Account, client_id: &str) -> Result<Acco
     }
 }
 
+/// Returns true if a Microsoft account has a refresh token and is expired or expiring soon.
+pub fn account_needs_refresh(account: &Account) -> bool {
+    account.account_type == AccountType::Microsoft
+        && !account.refresh_token.is_empty()
+        && matches!(
+            verify_account_status(account),
+            AccountStatus::Expired | AccountStatus::ExpiringSoon
+        )
+}
+
+/// Refreshes only Microsoft accounts whose tokens are expired or expiring soon.
+/// Returns the number of accounts that were refreshed.
+pub fn refresh_stale_accounts(config: &mut Config) -> Result<usize, String> {
+    let client_id = config.effective_microsoft_client_id().to_string();
+    let mut updated_accounts = Vec::with_capacity(config.accounts.len());
+    let mut refreshed_count = 0usize;
+    let mut some_failed = false;
+
+    for account in &config.accounts {
+        if !account_needs_refresh(account) {
+            updated_accounts.push(account.clone());
+            continue;
+        }
+        match refresh_auth(&client_id, &account.refresh_token) {
+            Ok(new_acc) => {
+                updated_accounts.push(new_acc);
+                refreshed_count += 1;
+            }
+            Err(_) => {
+                eprintln!("Failed to refresh Microsoft account {}", account.uuid);
+                updated_accounts.push(account.clone());
+                some_failed = true;
+            }
+        }
+    }
+
+    config.accounts = updated_accounts;
+
+    if some_failed {
+        Err("Some accounts failed to refresh".to_string())
+    } else {
+        Ok(refreshed_count)
+    }
+}
+
 pub fn refresh_all_accounts(config: &mut Config) -> Result<(), String> {
     let client_id = config.effective_microsoft_client_id().to_string();
     let mut updated_accounts = Vec::new();

@@ -28,6 +28,18 @@ pub static AUTH_HTTP_CLIENT: LazyLock<reqwest::blocking::Client> = LazyLock::new
         .expect("Failed to initialize auth HTTP client")
 });
 
+/// Dedicated HTTP client for external untrusted images (HTTPS-only, manual redirect validation, shorter timeouts).
+pub static EXTERNAL_IMAGE_HTTP_CLIENT: LazyLock<reqwest::blocking::Client> = LazyLock::new(|| {
+    reqwest::blocking::Client::builder()
+        .user_agent(USER_AGENT)
+        .https_only(true)
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(8))
+        .timeout(Duration::from_secs(15))
+        .build()
+        .expect("Failed to initialize external image HTTP client")
+});
+
 /// Returns a reference to the shared blocking HTTP client.
 pub fn client() -> &'static reqwest::blocking::Client {
     &HTTP_CLIENT
@@ -36,4 +48,9 @@ pub fn client() -> &'static reqwest::blocking::Client {
 /// Returns a reference to the auth-specific blocking HTTP client (no redirects).
 pub fn auth_client() -> &'static reqwest::blocking::Client {
     &AUTH_HTTP_CLIENT
+}
+
+/// Returns a reference to the external image HTTP client (HTTPS-only, no auto redirects).
+pub fn external_image_client() -> &'static reqwest::blocking::Client {
+    &EXTERNAL_IMAGE_HTTP_CLIENT
 }

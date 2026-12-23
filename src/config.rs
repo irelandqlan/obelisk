@@ -58,6 +58,9 @@ pub struct Config {
     /// Redact sensitive data from launch console logs (session-only; always re-enables on relaunch).
     #[serde(skip, default = "default_true")]
     pub redact_console_logs: bool,
+    /// Automatically load third-party images in mod/modpack descriptions without showing the warning dialog.
+    #[serde(default)]
+    pub auto_load_external_images: bool,
 }
 
 impl Default for Config {
@@ -80,6 +83,7 @@ impl Default for Config {
             sort_by: SortBy::default(),
             is_demo: false,
             redact_console_logs: true,
+            auto_load_external_images: false,
         }
     }
 }

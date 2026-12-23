@@ -37,6 +37,7 @@ pub enum AssetInput {
     Delete(PathBuf),
     ShowCategory(String, String),
     ShowCategoriesPage,
+    PoppedDetails,
 }
 
 #[derive(Debug)]
@@ -55,7 +56,8 @@ pub struct AssetManagerView {
     scan_result: Option<AssetScanResult>,
     view_stack: adw::ViewStack,
     category_list_box: gtk::ListBox,
-    subpage_stack: gtk::Stack,
+    nav_view: adw::NavigationView,
+    sidebar_toggle: gtk::ToggleButton,
     active_category_title: String,
     page_ids: Vec<String>,
     sender: Option<ComponentSender<AssetManagerView>>,
@@ -66,6 +68,9 @@ pub struct AssetManagerView {
 }
 
 impl AssetManagerView {
+    pub fn sidebar_toggle(&self) -> &gtk::ToggleButton {
+        &self.sidebar_toggle
+    }
     fn create_category_row(
         &self,
         title: &str,
@@ -572,193 +577,244 @@ impl SimpleComponent for AssetManagerView {
 
     view! {
         adw::Bin {
-            gtk::Stack {
-                set_vexpand: true,
+            #[local_ref]
+            nav_view_ref -> adw::NavigationView {
+                add = &adw::NavigationPage {
+                    set_tag: Some("categories"),
+                    set_title: "Asset Manager",
 
-                add_named[Some("loading")] = &gtk::Box {
-                    set_orientation: gtk::Orientation::Vertical,
-                    set_halign: gtk::Align::Center,
-                    set_valign: gtk::Align::Center,
-                    set_hexpand: true,
-                    set_vexpand: true,
-                    set_spacing: 16,
+                    #[wrap(Some)]
+                    set_child = &adw::ToolbarView {
+                        add_top_bar = &adw::HeaderBar {
+                            #[local_ref]
+                            pack_start = sidebar_toggle_ref -> gtk::ToggleButton {
+                                set_icon_name: "sidebar-show-symbolic",
+                                set_tooltip_text: Some("Toggle sidebar"),
+                            },
+                            #[wrap(Some)]
+                            set_title_widget = &adw::WindowTitle {
+                                set_title: "Asset Manager",
+                            },
+                            pack_end = &gtk::Button {
+                                set_icon_name: "view-refresh-symbolic",
+                                set_tooltip_text: Some("Scan and refresh assets"),
+                                connect_clicked => AssetInput::Refresh,
+                            },
+                        },
 
-                    adw::Spinner {
-                        set_width_request: 64,
-                        set_height_request: 64,
-                    },
-
-                    gtk::Label {
-                        set_label: "Scanning...",
-                        set_css_classes: &["dim-label"],
-                    }
-                },
-
-                add_named[Some("content")] = &gtk::Box {
-                    set_orientation: gtk::Orientation::Vertical,
-                    set_vexpand: true,
-
-                    #[local_ref]
-                    subpage_stack_ref -> gtk::Stack {
-                        set_vexpand: true,
-                        set_hexpand: true,
-                        set_vhomogeneous: false,
-                        set_hhomogeneous: false,
-                        set_transition_type: gtk::StackTransitionType::SlideLeftRight,
-
-                        add_named[Some("categories")] = &gtk::ScrolledWindow {
-                            set_hscrollbar_policy: gtk::PolicyType::Never,
+                        #[wrap(Some)]
+                        set_content = &gtk::Stack {
                             set_vexpand: true,
 
-                            #[wrap(Some)]
-                            set_child = &adw::Clamp {
-                                set_maximum_size: 1024,
-                                set_tightening_threshold: 400,
+                            add_named[Some("loading")] = &gtk::Box {
+                                set_orientation: gtk::Orientation::Vertical,
+                                set_halign: gtk::Align::Center,
+                                set_valign: gtk::Align::Center,
+                                set_hexpand: true,
+                                set_vexpand: true,
+                                set_spacing: 16,
+
+                                adw::Spinner {
+                                    set_width_request: 64,
+                                    set_height_request: 64,
+                                },
+
+                                gtk::Label {
+                                    set_label: "Scanning...",
+                                    set_css_classes: &["dim-label"],
+                                }
+                            },
+
+                            add_named[Some("content")] = &gtk::ScrolledWindow {
+                                set_hscrollbar_policy: gtk::PolicyType::Never,
+                                set_vexpand: true,
 
                                 #[wrap(Some)]
-                                set_child = &gtk::Box {
-                                    set_orientation: gtk::Orientation::Vertical,
-                                    set_spacing: 16,
-                                    set_margin_all: 16,
+                                set_child = &adw::Clamp {
+                                    set_maximum_size: 1024,
+                                    set_tightening_threshold: 400,
 
-                                    // Summary / info card
-                                    gtk::Box {
+                                    #[wrap(Some)]
+                                    set_child = &gtk::Box {
                                         set_orientation: gtk::Orientation::Vertical,
-                                        set_css_classes: &["card"],
+                                        set_spacing: 16,
+                                        set_margin_all: 16,
 
+                                        // Summary / info card
                                         gtk::Box {
-                                            set_orientation: gtk::Orientation::Horizontal,
-                                            set_margin_all: 16,
-                                            set_margin_bottom: 12,
-                                            set_spacing: 16,
+                                            set_orientation: gtk::Orientation::Vertical,
+                                            set_css_classes: &["card"],
 
                                             gtk::Box {
-                                                set_orientation: gtk::Orientation::Vertical,
-                                                set_hexpand: true,
-                                                set_spacing: 2,
+                                                set_orientation: gtk::Orientation::Horizontal,
+                                                set_margin_all: 16,
+                                                set_margin_bottom: 12,
+                                                set_spacing: 16,
 
+                                                gtk::Box {
+                                                    set_orientation: gtk::Orientation::Vertical,
+                                                    set_hexpand: true,
+                                                    set_spacing: 2,
+
+                                                    gtk::Label {
+                                                        set_label: "Total Disk Usage",
+                                                        set_css_classes: &["heading"],
+                                                        set_halign: gtk::Align::Start,
+                                                    },
+                                                    gtk::Label {
+                                                        #[watch]
+                                                        set_label: &model.scan_result.as_ref()
+                                                            .map(|s| format_size(s.total_size))
+                                                            .unwrap_or_else(|| "Scanning…".to_string()),
+                                                        set_css_classes: &["title-1"],
+                                                        set_halign: gtk::Align::Start,
+                                                    },
+                                                },
+                                            },
+
+                                            gtk::Separator {},
+
+                                            // Data directory row
+                                            gtk::Box {
+                                                set_orientation: gtk::Orientation::Horizontal,
+                                                set_spacing: 8,
+                                                set_margin_start: 16,
+                                                set_margin_end: 16,
+                                                set_margin_top: 16,
+                                                set_margin_bottom: 16,
+
+                                                gtk::Image {
+                                                    set_icon_name: Some("folder-symbolic"),
+                                                    set_css_classes: &["dim-label"],
+                                                },
                                                 gtk::Label {
-                                                    set_label: "Total Disk Usage",
-                                                    set_css_classes: &["heading"],
-                                                    set_halign: gtk::Align::Start,
+                                                    set_label: "Data directory",
+                                                    set_css_classes: &["dim-label"],
                                                 },
                                                 gtk::Label {
                                                     #[watch]
-                                                    set_label: &model.scan_result.as_ref()
-                                                        .map(|s| format_size(s.total_size))
-                                                        .unwrap_or_else(|| "Scanning…".to_string()),
-                                                    set_css_classes: &["title-1"],
+                                                    set_label: &model.data_path.to_string_lossy(),
+                                                    set_css_classes: &["caption", "monospace"],
                                                     set_halign: gtk::Align::Start,
+                                                    set_hexpand: true,
+                                                    set_ellipsize: gtk::pango::EllipsizeMode::Start,
+                                                    set_selectable: true,
                                                 },
                                             },
-                                        },
+                                            gtk::Box {
+                                                set_orientation: gtk::Orientation::Horizontal,
+                                                set_spacing: 8,
+                                                set_margin_start: 16,
+                                                set_margin_end: 16,
+                                                set_margin_bottom: 16,
 
-                                        gtk::Separator {},
-
-                                        // Data directory row
-                                        gtk::Box {
-                                            set_orientation: gtk::Orientation::Horizontal,
-                                            set_spacing: 8,
-                                            set_margin_start: 16,
-                                            set_margin_end: 16,
-                                            set_margin_top: 16,
-                                            set_margin_bottom: 16,
-
-                                            gtk::Image {
-                                                set_icon_name: Some("folder-symbolic"),
-                                                set_css_classes: &["dim-label"],
-                                            },
-                                            gtk::Label {
-                                                set_label: "Data directory",
-                                                set_css_classes: &["dim-label"],
-                                            },
-                                            gtk::Label {
-                                                #[watch]
-                                                set_label: &model.data_path.to_string_lossy(),
-                                                set_css_classes: &["caption", "monospace"],
-                                                set_halign: gtk::Align::Start,
-                                                set_hexpand: true,
-                                                set_ellipsize: gtk::pango::EllipsizeMode::Start,
-                                                set_selectable: true,
-                                            },
-                                        },
-                                        gtk::Box {
-                                            set_orientation: gtk::Orientation::Horizontal,
-                                            set_spacing: 8,
-                                            set_margin_start: 16,
-                                            set_margin_end: 16,
-                                            set_margin_bottom: 16,
-
-                                            gtk::Image {
-                                                set_icon_name: Some("folder-remote-symbolic"),
-                                                set_css_classes: &["dim-label"],
-                                            },
-                                            gtk::Label {
-                                                set_label: "Shared directory",
-                                                set_css_classes: &["dim-label"],
-                                            },
-                                            gtk::Label {
-                                                #[watch]
-                                                set_label: &model.shared_path.as_ref().map_or_else(|| "None".to_string(), |p| p.to_string_lossy().to_string()),
-                                                set_css_classes: &["caption", "monospace"],
-                                                set_halign: gtk::Align::Start,
-                                                set_hexpand: true,
-                                                set_ellipsize: gtk::pango::EllipsizeMode::Start,
-                                                set_selectable: true,
-                                            },
-                                        }
-                                    },
-
-                                    // Storage Breakdown card
-                                    gtk::Box {
-                                        set_orientation: gtk::Orientation::Horizontal,
-                                        set_spacing: 24,
-                                        set_css_classes: &["card"],
-                                        set_margin_start: 0,
-                                        set_margin_end: 0,
-                                        set_margin_top: 0,
-
-                                        gtk::Box {
-                                            set_orientation: gtk::Orientation::Horizontal,
-                                            set_spacing: 20,
-                                            set_margin_all: 16,
-                                            set_hexpand: true,
-
-                                            #[local_ref]
-                                            chart_drawing_area_ref -> gtk::DrawingArea {
-                                                set_halign: gtk::Align::Start,
-                                                set_valign: gtk::Align::Center,
-                                            },
-
-                                            #[local_ref]
-                                            legend_box_ref -> gtk::Box {
-                                                set_hexpand: true,
-                                                set_valign: gtk::Align::Center,
+                                                gtk::Image {
+                                                    set_icon_name: Some("folder-remote-symbolic"),
+                                                    set_css_classes: &["dim-label"],
+                                                },
+                                                gtk::Label {
+                                                    set_label: "Shared directory",
+                                                    set_css_classes: &["dim-label"],
+                                                },
+                                                gtk::Label {
+                                                    #[watch]
+                                                    set_label: &model.shared_path.as_ref().map_or_else(|| "None".to_string(), |p| p.to_string_lossy().to_string()),
+                                                    set_css_classes: &["caption", "monospace"],
+                                                    set_halign: gtk::Align::Start,
+                                                    set_hexpand: true,
+                                                    set_ellipsize: gtk::pango::EllipsizeMode::Start,
+                                                    set_selectable: true,
+                                                },
                                             }
-                                        }
-                                    },
-
-                                    gtk::Box {
-                                        set_orientation: gtk::Orientation::Vertical,
-                                        set_spacing: 12,
-                                        gtk::Label {
-                                            set_label: "Categories",
-                                            set_css_classes: &["heading"],
-                                            set_halign: gtk::Align::Start,
-                                            set_margin_start: 4,
                                         },
 
-                                        #[local_ref]
-                                        category_list_box_ref -> gtk::ListBox {
-                                            set_css_classes: &["boxed-list"],
-                                            set_selection_mode: gtk::SelectionMode::None,
+                                        // Storage Breakdown card
+                                        gtk::Box {
+                                            set_orientation: gtk::Orientation::Horizontal,
+                                            set_spacing: 24,
+                                            set_css_classes: &["card"],
+                                            set_margin_start: 0,
+                                            set_margin_end: 0,
+                                            set_margin_top: 0,
+
+                                            gtk::Box {
+                                                set_orientation: gtk::Orientation::Horizontal,
+                                                set_spacing: 20,
+                                                set_margin_all: 16,
+                                                set_hexpand: true,
+
+                                                #[local_ref]
+                                                chart_drawing_area_ref -> gtk::DrawingArea {
+                                                    set_halign: gtk::Align::Start,
+                                                    set_valign: gtk::Align::Center,
+                                                },
+
+                                                #[local_ref]
+                                                legend_box_ref -> gtk::Box {
+                                                    set_hexpand: true,
+                                                    set_valign: gtk::Align::Center,
+                                                }
+                                            }
+                                        },
+
+                                        gtk::Box {
+                                            set_orientation: gtk::Orientation::Vertical,
+                                            set_spacing: 12,
+                                            gtk::Label {
+                                                set_label: "Categories",
+                                                set_css_classes: &["heading"],
+                                                set_halign: gtk::Align::Start,
+                                                set_margin_start: 4,
+                                            },
+
+                                            #[local_ref]
+                                            category_list_box_ref -> gtk::ListBox {
+                                                set_css_classes: &["boxed-list"],
+                                                set_selection_mode: gtk::SelectionMode::None,
+                                            }
                                         }
                                     }
                                 }
-                            }
+                            },
+
+                            // Must come after add_named so children exist on first render
+                            #[watch]
+                            set_visible_child_name: if model.loading { "loading" } else { "content" },
+                        },
+                    },
+                },
+
+                add = &adw::NavigationPage {
+                    set_tag: Some("details"),
+                    #[watch]
+                    set_title: if model.active_category_title.is_empty() {
+                        "Asset Details"
+                    } else {
+                        &model.active_category_title
+                    },
+
+                    #[wrap(Some)]
+                    set_child = &adw::ToolbarView {
+                        add_top_bar = &adw::HeaderBar {
+                            #[wrap(Some)]
+                            set_title_widget = &adw::WindowTitle {
+                                #[watch]
+                                set_title: if model.active_category_title.is_empty() {
+                                    "Asset Details"
+                                } else {
+                                    &model.active_category_title
+                                },
+                                set_subtitle: "Asset Manager",
+                            },
+                            pack_end = &gtk::Button {
+                                set_icon_name: "view-refresh-symbolic",
+                                set_tooltip_text: Some("Scan and refresh assets"),
+                                connect_clicked => AssetInput::Refresh,
+                            },
                         },
 
-                        add_named[Some("details")] = &gtk::ScrolledWindow {
+                        #[wrap(Some)]
+                        set_content = &gtk::ScrolledWindow {
                             set_hscrollbar_policy: gtk::PolicyType::Never,
                             set_vexpand: true,
 
@@ -779,14 +835,10 @@ impl SimpleComponent for AssetManagerView {
                                     }
                                 }
                             }
-                        }
-                    }
+                        },
+                    },
                 },
-
-                // Must come after add_named so children exist on first render
-                #[watch]
-                set_visible_child_name: if model.loading { "loading" } else { "content" },
-            }
+            },
         }
     }
 
@@ -803,9 +855,15 @@ impl SimpleComponent for AssetManagerView {
         category_list_box.set_css_classes(&["boxed-list"]);
         category_list_box.set_selection_mode(gtk::SelectionMode::None);
 
-        let subpage_stack = gtk::Stack::new();
-        subpage_stack.set_vhomogeneous(false);
-        subpage_stack.set_hhomogeneous(false);
+        let nav_view = adw::NavigationView::new();
+        let sidebar_toggle = gtk::ToggleButton::new();
+
+        let input_sender = sender.input_sender().clone();
+        nav_view.connect_popped(move |_, page| {
+            if page.tag().as_deref() == Some("details") {
+                let _ = input_sender.send(AssetInput::PoppedDetails);
+            }
+        });
 
         let chart_drawing_area = gtk::DrawingArea::new();
         chart_drawing_area.set_content_width(120);
@@ -821,7 +879,8 @@ impl SimpleComponent for AssetManagerView {
             scan_result: None,
             view_stack: view_stack.clone(),
             category_list_box: category_list_box.clone(),
-            subpage_stack: subpage_stack.clone(),
+            nav_view: nav_view.clone(),
+            sidebar_toggle,
             active_category_title: String::new(),
             page_ids: Vec::new(),
             sender: Some(sender.clone()),
@@ -865,7 +924,8 @@ impl SimpleComponent for AssetManagerView {
 
         let view_stack_ref = &model.view_stack;
         let category_list_box_ref = &model.category_list_box;
-        let subpage_stack_ref = &model.subpage_stack;
+        let nav_view_ref = &model.nav_view;
+        let sidebar_toggle_ref = &model.sidebar_toggle;
         let chart_drawing_area_ref = &model.chart_drawing_area;
         let legend_box_ref = &model.legend_box;
         let widgets = view_output!();
@@ -904,7 +964,8 @@ impl SimpleComponent for AssetManagerView {
                         self.legend_box.remove(&child);
                     }
                     self.chart_slices.borrow_mut().clear();
-                    self.subpage_stack.set_visible_child_name("categories");
+                    self.active_category_title.clear();
+                    self.nav_view.pop_to_tag("categories");
                     _sender.output(AssetOutput::SubpageChanged(None)).ok();
                 }
             }
@@ -915,13 +976,26 @@ impl SimpleComponent for AssetManagerView {
             AssetInput::ShowCategory(id, title) => {
                 self.view_stack.set_visible_child_name(&id);
                 self.active_category_title = title.clone();
-                self.subpage_stack.set_visible_child_name("details");
+                if self
+                    .nav_view
+                    .visible_page()
+                    .and_then(|p| p.tag())
+                    .as_deref()
+                    != Some("details")
+                {
+                    self.nav_view.push_by_tag("details");
+                }
                 _sender
                     .output(AssetOutput::SubpageChanged(Some(title)))
                     .ok();
             }
             AssetInput::ShowCategoriesPage => {
-                self.subpage_stack.set_visible_child_name("categories");
+                self.active_category_title.clear();
+                self.nav_view.pop_to_tag("categories");
+                _sender.output(AssetOutput::SubpageChanged(None)).ok();
+            }
+            AssetInput::PoppedDetails => {
+                self.active_category_title.clear();
                 _sender.output(AssetOutput::SubpageChanged(None)).ok();
             }
         }
