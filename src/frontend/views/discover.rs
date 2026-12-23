@@ -897,6 +897,7 @@ pub struct DiscoverView {
     // Details page state
     show_details: bool,
     pub(crate) selected_details: Option<ModpackDetails>,
+    pending_author: Option<String>,
     loading_details: bool,
     available_versions: Vec<ModpackVersionInfo>,
     selected_version_idx: usize,
@@ -915,6 +916,23 @@ pub struct DiscoverView {
 }
 
 impl DiscoverView {
+    fn find_known_author(&self, slug: &str) -> Option<String> {
+        if let Some(ref details) = self.selected_details {
+            if details.info.slug == slug {
+                if let Some(ref author) = details.info.author {
+                    return Some(author.clone());
+                }
+            }
+        }
+        self.carousel_packs
+            .iter()
+            .map(|card| &card.info)
+            .chain(self.popular_packs.iter().map(|card| &card.info))
+            .chain(self.search_packs.iter().map(|card| &card.info))
+            .find(|info| info.slug == slug)
+            .and_then(|info| info.author.clone())
+    }
+
     fn update_active_carousel_color(&self) {
         let mut r = 40;
         let mut g = 40;
@@ -1602,6 +1620,7 @@ impl SimpleComponent for DiscoverView {
 
             show_details: false,
             selected_details: None,
+            pending_author: None,
             loading_details: false,
             available_versions: Vec::new(),
             selected_version_idx: 0,
@@ -1719,6 +1738,7 @@ impl SimpleComponent for DiscoverView {
                 }
             }
             DiscoverInput::LoadDetails(slug) => {
+                self.pending_author = self.find_known_author(&slug);
                 self.show_details = true;
                 self.loading_details = true;
                 self.selected_details = None;
@@ -1743,7 +1763,13 @@ impl SimpleComponent for DiscoverView {
             DiscoverInput::DetailsReady(result) => {
                 self.loading_details = false;
                 match *result {
-                    Ok(details) => {
+                    Ok(mut details) => {
+                        if details.info.author.is_none() {
+                            details.info.author = self.pending_author.take();
+                        } else {
+                            self.pending_author = None;
+                        }
+
                         // Load screenshots
                         let mut guard = self.screenshot_cards.guard();
                         for url in &details.screenshots {
@@ -1764,6 +1790,7 @@ impl SimpleComponent for DiscoverView {
                         self.selected_details = Some(details);
                     }
                     Err(e) => {
+                        self.pending_author = None;
                         self.error = Some(e);
                         self.show_details = false;
                         sender.output(DiscoverOutput::DetailsClosed).ok();
@@ -1915,6 +1942,7 @@ impl SimpleComponent for DiscoverView {
                 // Just triggers update/re-evaluation of watches
             }
             DiscoverInput::Refresh => {
+                crate::backend::instance::modpack::clear_caches();
                 if self.show_details {
                     if let Some(ref details) = self.selected_details {
                         sender.input(DiscoverInput::LoadDetails(details.info.slug.clone()));

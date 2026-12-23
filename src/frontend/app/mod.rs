@@ -279,7 +279,7 @@ impl SimpleComponent for AppModel {
                                                     SidebarPage::Discover => if model.discover_details_open {
                                                         "Modrinth Modpack"
                                                     } else {
-                                                        "Modrinth & External Catalog"
+                                                        "Modrinth Catalog"
                                                     },
                                                     SidebarPage::Accounts => "Microsoft & Local Profiles",
                                                     SidebarPage::Playtime => match &model.active_playtime_subpage {
