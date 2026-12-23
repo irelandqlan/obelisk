@@ -1,14 +1,15 @@
 # Obelisk justfile
-# Daily development recipes + modular packaging and release workflows.
+# Daily development recipes + shared packaging and release workflows (shared/).
 
-mod flatpak 'just/flatpak.just'
-mod release 'just/release.just'
+mod flatpak 'shared/just/flatpak.just'
+mod release 'shared/just/release.just'
+import 'shared/just/common.just'
 
 # List available recipes and submodules
 default:
     @just --list --list-submodules
 
-# ── Daily Development ────────────────────────────────────────────────────────
+# ── App-specific Recipes ─────────────────────────────────────────────────────
 
 # Run Obelisk locally with cargo
 run *args:
@@ -17,19 +18,3 @@ run *args:
 # Run Obelisk in demo / screenshot mode
 demo:
     cargo run -- --demo
-
-# Fast compiler check
-check:
-    cargo check
-
-# Run all unit tests
-test:
-    cargo test
-
-# Build optimized release binary
-build:
-    cargo build --release
-
-# Safely pull latest commits with rebase on the current branch
-sync:
-    git pull --rebase origin $(git rev-parse --abbrev-ref HEAD)

@@ -1,0 +1,3 @@
+[submodule "just/shared"]
+	path = shared
+	url = https://github.com/irelandqlan/shared

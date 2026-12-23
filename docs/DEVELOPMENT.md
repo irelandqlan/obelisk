@@ -19,6 +19,8 @@
 - **System Libraries**: GTK4 (`libgtk-4-dev` / `gtk4-devel`), Libadwaita (`libadwaita-1-dev` / `libadwaita-devel`), OpenSSL, `pkg-config`, `tar`, `unzip`
 - **Flatpak Tools** *(optional, for Flatpak testing)*: `flatpak`, `flatpak-builder`
 
+Shared `just` recipes live in the `shared/` submodule ([irelandqlan/shared](https://github.com/irelandqlan/shared)). When cloning fresh, pass `--recurse-submodules` (or run `git submodule update --init`). To pull updated shared recipes: `git submodule update --remote shared`.
+
 ### Everyday Commands
 Run `just` with no arguments to list all available recipes:
 
