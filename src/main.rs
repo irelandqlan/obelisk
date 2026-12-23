@@ -294,7 +294,7 @@ fn main() {
             background-image: none;
             border: none;
             box-shadow: none;
-            border-radius: 0px;
+            border-radius: 12px;
             transition: background-color 200ms ease;
         }
         .featured-carousel-item:hover {
