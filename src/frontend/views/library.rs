@@ -172,7 +172,7 @@ impl SimpleComponent for OverviewGrid {
             gtk::Stack {
                 set_vexpand: true,
                 set_hexpand: true,
-                set_transition_type: gtk::StackTransitionType::Crossfade,
+                set_transition_type: gtk::StackTransitionType::None,
 
                 add_named[Some("loading")] = &gtk::Box {
                     set_orientation: gtk::Orientation::Vertical,
@@ -262,7 +262,7 @@ impl SimpleComponent for OverviewGrid {
                         add_named[Some("group")] = &gtk::Stack {
                             set_hexpand: true,
                             set_vexpand: true,
-                            set_transition_type: gtk::StackTransitionType::Crossfade,
+                            set_transition_type: gtk::StackTransitionType::None,
 
                             #[name = "group_scrolled"]
                             add_named[Some("content")] = &gtk::ScrolledWindow {

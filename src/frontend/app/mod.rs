@@ -570,8 +570,7 @@ impl SimpleComponent for AppModel {
 
                                     gtk::Stack {
                                         set_vexpand: true,
-                                        set_transition_type: gtk::StackTransitionType::Crossfade,
-                                        set_transition_duration: 150,
+                                        set_transition_type: gtk::StackTransitionType::None,
 
                                         add_named[Some("library")] = model.overview_grid.widget(),
                                         add_named[Some("discover")] = model.discover_view.widget(),
