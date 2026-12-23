@@ -3,6 +3,7 @@
 
 mod flatpak 'shared/just/flatpak.just'
 mod release 'shared/just/release.just'
+mod verify 'shared/just/verify.just'
 import 'shared/just/common.just'
 
 # List available recipes and submodules
