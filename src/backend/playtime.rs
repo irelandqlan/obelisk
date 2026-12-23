@@ -48,20 +48,7 @@ impl Default for PlaytimeManager {
 
 impl PlaytimeManager {
     fn file_path() -> PathBuf {
-        if crate::config::Config::is_sandbox() {
-            return crate::config::Config::get_config_dir().join("playtime.json");
-        }
-        let mut path = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".to_string()));
-        path.push(".config");
-        path.push("obelisk");
-        path.push("playtime.json");
-        if !path.exists() {
-            let legacy = Self::legacy_launcher_file_path();
-            if legacy.exists() {
-                return legacy;
-            }
-        }
-        path
+        crate::config::Config::get_config_dir().join("playtime.json")
     }
 
     fn legacy_launcher_file_path() -> PathBuf {
@@ -81,6 +68,12 @@ impl PlaytimeManager {
     }
 
     fn migrate_from_value(value: serde_json::Value) -> Self {
+        if let Some(base) = directories::BaseDirs::new() {
+            return base
+                .config_dir()
+                .join("obelisk-launcher")
+                .join("playtime.json");
+        }
         let mut instances = HashMap::new();
         
         let legacy_playtime = value.get("instance_playtime").and_then(|v| v.as_object());
@@ -89,6 +82,12 @@ impl PlaytimeManager {
 
         let mut sessions = Vec::new();
         if let Some(arr) = legacy_sessions_val {
+        if let Some(base) = directories::BaseDirs::new() {
+            return base
+                .config_dir()
+                .join("minecraft-manager")
+                .join("playtime.json");
+        }
             for item in arr {
                 if let Ok(sess) = serde_json::from_value::<PlaySession>(item.clone()) {
                     sessions.push(sess);
@@ -193,15 +192,23 @@ impl PlaytimeManager {
                     eprintln!("Failed to read playtime.json: {}", e);
                 }
             }
-        } else {
-            // 2. If new file doesn't exist, check for the legacy minecraft-manager path
-            let legacy_path = Self::legacy_file_path();
-            if legacy_path.exists() {
-                if let Ok(content) = fs::read_to_string(&legacy_path) {
-                    if let Ok(value) = serde_json::from_str::<serde_json::Value>(&content) {
-                        let manager = Self::migrate_from_value(value);
-                        let _ = manager.save();
-                        return manager;
+        } else if !crate::config::Config::is_sandbox() {
+            // 2. If new file doesn't exist, check legacy launcher / minecraft-manager paths
+            for legacy_path in [Self::legacy_launcher_file_path(), Self::legacy_file_path()] {
+                if legacy_path.exists() {
+                    if let Ok(content) = fs::read_to_string(&legacy_path) {
+                        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&content) {
+                            let manager = if value.get("version").and_then(|v| v.as_str()) == Some("2.0") {
+                                serde_json::from_value::<PlaytimeManager>(value)
+                                    .unwrap_or_default()
+                            } else {
+                                Self::migrate_from_value(value)
+                            };
+                            if let Err(e) = manager.save() {
+                                eprintln!("Failed to migrate playtime.json: {}", e);
+                            }
+                            return manager;
+                        }
                     }
                 }
             }
@@ -261,7 +268,9 @@ impl PlaytimeManager {
         self.sessions.sort_by_key(|b| std::cmp::Reverse(b.end_time));
         self.sessions.truncate(5);
 
-        let _ = self.save();
+        if let Err(e) = self.save() {
+            eprintln!("Failed to save playtime.json: {}", e);
+        }
     }
 
     pub fn get_total_playtime(&self) -> u64 {
@@ -305,7 +314,9 @@ impl PlaytimeManager {
         }
 
         if changed {
-            let _ = self.save();
+            if let Err(e) = self.save() {
+                eprintln!("Failed to save initialized playtime.json: {}", e);
+            }
         }
     }
 }
