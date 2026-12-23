@@ -42,11 +42,14 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
           python3 - <<'EOF'
-          import os, xml.etree.ElementTree as ET
+          import glob, os, xml.etree.ElementTree as ET
 
           tag = os.environ["GITHUB_REF_NAME"]
           version = tag.lstrip("v")
-          tree = ET.parse("flatpak/io.github.irelandqlan.Obelisk.metainfo.xml")
+          candidates = sorted(glob.glob("flatpak/*.metainfo.xml")) or sorted(glob.glob("data/*.metainfo.xml"))
+          if len(candidates) != 1:
+              raise SystemExit(f"Expected 1 metainfo.xml file in flatpak/ or data/, found: {candidates}")
+          tree = ET.parse(candidates[0])
           releases = tree.findall("./releases/release")
 
           def inline_md(el):

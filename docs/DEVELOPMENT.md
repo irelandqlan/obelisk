@@ -54,20 +54,26 @@ just flatpak bundle
 
 ## Automated Releases
 
-Releasing a new version is automated with a single command:
+Release notes live in `flatpak/io.github.irelandqlan.Obelisk.metainfo.xml` as the single source of truth for both GNOME Software and GitHub Releases.
 
 ```bash
-just release create 0.6.2
+# 1. Scaffold, edit, and validate release notes in metainfo.xml
+just release notes 0.8.1
+git add flatpak/io.github.irelandqlan.Obelisk.metainfo.xml
+git commit -m "docs: add release notes for 0.8.1"
+
+# 2. Verify notes, bump version, merge, tag, and push
+just release create 0.8.1
 ```
 
 ### What `just release create <version>` does:
 1. Verifies you have a clean working tree.
-2. If run from `develop`, automatically runs `just release merge` first.
-3. Runs the full test suite (`cargo test`).
-4. Bumps the version in `Cargo.toml` and updates `Cargo.lock`.
-5. Adds a new release entry with today's date in `flatpak/io.github.irelandqlan.Obelisk.metainfo.xml`.
+2. Verifies `flatpak/io.github.irelandqlan.Obelisk.metainfo.xml` has a `<description>` for `<version>` (with no leftover `TODO` placeholders) and validates it with `appstreamcli`.
+3. If run from `develop`, automatically runs `just release merge` first.
+4. Runs the full test suite (`cargo test`).
+5. Bumps the version in `Cargo.toml` and updates `Cargo.lock`.
 6. Commits: `chore: bump version to <version>`.
 7. Creates annotated git tag: `v<version>`.
 8. Pushes `master` and the tag to GitHub.
 9. Fast-forwards `develop` with the release commit so both branches stay in sync.
-10. GitHub Actions detects the `v*` tag push and automatically builds `io.github.irelandqlan.Obelisk.flatpak` and attaches it to the GitHub Release.
+10. GitHub Actions detects the `v*` tag push, builds `io.github.irelandqlan.Obelisk.flatpak`, extracts the release notes from `metainfo.xml` into Markdown, and publishes the GitHub Release.
