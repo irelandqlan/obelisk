@@ -226,6 +226,10 @@ impl SimpleComponent for AppModel {
                         // ── Content Area ─────────────────────────────────
                         #[wrap(Some)]
                         set_content = &adw::ToolbarView {
+                            #[watch]
+                            set_reveal_bottom_bars: (model.active_sidebar_page == SidebarPage::Library && model.is_narrow)
+                                || (model.active_sidebar_page == SidebarPage::InstanceDetails
+                                    && (model.is_narrow || model.split_view.is_collapsed())),
                             add_top_bar = &adw::HeaderBar {
                                     #[wrap(Some)]
                                     set_title_widget = &gtk::Stack {
@@ -633,7 +637,7 @@ impl SimpleComponent for AppModel {
 
                                 add_bottom_bar = &gtk::ActionBar {
                                     #[watch]
-                                    set_revealed: model.active_sidebar_page == SidebarPage::Library && model.is_narrow,
+                                    set_visible: model.active_sidebar_page == SidebarPage::Library && model.is_narrow,
 
                                     #[name = "bottom_add_btn"]
                                     pack_end = &gtk::MenuButton {
@@ -804,8 +808,9 @@ impl SimpleComponent for AppModel {
 
                                 #[name = "instance_view_switcher_bar"]
                                 add_bottom_bar = &adw::ViewSwitcherBar {
+                                    set_reveal: true,
                                     #[watch]
-                                    set_reveal: model.active_sidebar_page == SidebarPage::InstanceDetails && (model.is_narrow || model.split_view.is_collapsed()),
+                                    set_visible: model.active_sidebar_page == SidebarPage::InstanceDetails && (model.is_narrow || model.split_view.is_collapsed()),
                                 },
                             },
                         }
