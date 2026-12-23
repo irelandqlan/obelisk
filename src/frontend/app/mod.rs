@@ -1162,24 +1162,16 @@ impl SimpleComponent for AppModel {
             .unwrap();
 
         {
-            use crate::backend::auth::account::{
-                refresh_all_accounts, verify_account_status, AccountStatus,
-            };
-            use crate::backend::auth::microsoft::AccountType;
-            let needs_refresh = !config.is_demo && config.accounts.iter().any(|a| {
-                a.account_type == AccountType::Microsoft
-                    && !a.refresh_token.is_empty()
-                    && matches!(
-                        verify_account_status(a),
-                        AccountStatus::Expired | AccountStatus::ExpiringSoon
-                    )
-            });
+            use crate::backend::auth::account::{account_needs_refresh, refresh_stale_accounts};
+            let needs_refresh = !config.is_demo
+                && config.accounts.iter().any(account_needs_refresh);
             if needs_refresh {
                 let mut config_clone = config.clone();
                 let sender_clone = sender.input_sender().clone();
                 crate::backend::core::tasks::spawn_io(move || {
-                    let _ = refresh_all_accounts(&mut config_clone);
-                    let _ = sender_clone.send(AppMsg::RefreshAccountsAll(config_clone));
+                    if refresh_stale_accounts(&mut config_clone).unwrap_or(0) > 0 {
+                        let _ = sender_clone.send(AppMsg::RefreshAccountsAll(config_clone));
+                    }
                 });
             }
         }

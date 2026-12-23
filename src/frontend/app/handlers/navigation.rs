@@ -199,7 +199,9 @@ impl AppModel {
                     SidebarPage::Playtime => sender.input(AppMsg::RefreshPlaytime),
                     SidebarPage::Accounts => {
                         self.selected_instance = None;
-                        sender.input(AppMsg::RefreshAccountsRequest);
+                        self.account_view.emit(
+                            crate::frontend::views::account::AccountInput::RefreshIfNeeded,
+                        );
                     }
                     _ => {}
                 }

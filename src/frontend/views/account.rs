@@ -1,4 +1,7 @@
-use crate::backend::auth::account::{refresh_all_accounts, verify_account_status, AccountStatus};
+use crate::backend::auth::account::{
+    account_needs_refresh, refresh_all_accounts, refresh_stale_accounts, verify_account_status,
+    AccountStatus,
+};
 use crate::backend::auth::microsoft::{Account, AccountType};
 use crate::config::Config;
 use crate::frontend::app::AppMsg;
@@ -214,6 +217,7 @@ pub struct AccountView {
     visible: bool,
     refreshing: bool,
     refresh_message: String,
+    last_auto_refresh: Option<std::time::Instant>,
 }
 
 #[derive(Debug)]
@@ -225,6 +229,7 @@ pub enum AccountInput {
     RemoveAccount(String),
     ShowDetails(Account),
     RefreshAll,
+    RefreshIfNeeded,
     RefreshSingle(String),
     ResetRefreshing,
 }
@@ -476,6 +481,7 @@ impl Component for AccountView {
             visible: false,
             refreshing: false,
             refresh_message: String::new(),
+            last_auto_refresh: None,
         };
 
         model.populate_accounts();
@@ -512,6 +518,9 @@ impl Component for AccountView {
                 }
             }
             AccountInput::RefreshAll => {
+                if self.refreshing || self.config.is_demo {
+                    return;
+                }
                 self.refreshing = true;
                 self.refresh_message = "Refreshing all accounts…".to_string();
 
@@ -524,7 +533,39 @@ impl Component for AccountView {
                     let _ = sender_in.send(AccountInput::ResetRefreshing);
                 });
             }
+            AccountInput::RefreshIfNeeded => {
+                if self.refreshing || self.config.is_demo {
+                    return;
+                }
+                let has_stale = self.config.accounts.iter().any(account_needs_refresh);
+                if !has_stale {
+                    return;
+                }
+                // Avoid hammering auth endpoints when bouncing between tabs if a token keeps failing
+                if let Some(last) = self.last_auto_refresh {
+                    if last.elapsed() < std::time::Duration::from_secs(60) {
+                        return;
+                    }
+                }
+                self.last_auto_refresh = Some(std::time::Instant::now());
+                self.refreshing = true;
+                self.refresh_message = "Refreshing expiring accounts…".to_string();
+
+                let mut config_clone = self.config.clone();
+                let sender_out = sender.output_sender().clone();
+                let sender_in = sender.input_sender().clone();
+                crate::backend::core::tasks::spawn_io(move || {
+                    let refreshed = refresh_stale_accounts(&mut config_clone).unwrap_or(0);
+                    if refreshed > 0 {
+                        let _ = sender_out.send(AppMsg::RefreshAccountsAll(config_clone));
+                    }
+                    let _ = sender_in.send(AccountInput::ResetRefreshing);
+                });
+            }
             AccountInput::RefreshSingle(uuid) => {
+                if self.refreshing || self.config.is_demo {
+                    return;
+                }
                 self.refreshing = true;
                 self.refresh_message = "Refreshing account token…".to_string();
 
