@@ -907,7 +907,7 @@ pub struct DiscoverView {
     icon_cache: HashMap<String, gdk::Texture>,
     screenshot_cache: HashMap<String, gdk::Texture>,
     color_cache: HashMap<String, (u8, u8, u8)>,
-    carousel_container: Option<gtk::Box>,
+    carousel_css_provider: gtk::CssProvider,
 
     version_dialog: Controller<ModpackVersionDialog>,
     description_dialog: Controller<DescriptionDialog>,
@@ -915,39 +915,34 @@ pub struct DiscoverView {
 }
 
 impl DiscoverView {
-    #[allow(deprecated)]
     fn update_active_carousel_color(&self) {
-        if let Some(ref container) = self.carousel_container {
-            let mut r = 40;
-            let mut g = 40;
-            let mut b = 40;
-            let mut has_color = false;
+        let mut r = 40;
+        let mut g = 40;
+        let mut b = 40;
+        let mut has_color = false;
 
-            let carousel = self.carousel_packs.widget();
-            let page = carousel.position().round() as usize;
-            if let Some(card) = self.carousel_packs.get(page) {
-                if let Some(ref icon_url) = card.info.icon_url {
-                    if let Some(&(cr, cg, cb)) = self.color_cache.get(icon_url) {
-                        r = cr;
-                        g = cg;
-                        b = cb;
-                        has_color = true;
-                    }
+        let carousel = self.carousel_packs.widget();
+        let page = carousel.position().round() as usize;
+        if let Some(card) = self.carousel_packs.get(page) {
+            if let Some(ref icon_url) = card.info.icon_url {
+                if let Some(&(cr, cg, cb)) = self.color_cache.get(icon_url) {
+                    r = cr;
+                    g = cg;
+                    b = cb;
+                    has_color = true;
                 }
             }
-
-            let provider = gtk::CssProvider::new();
-            let css = if has_color {
-                format!(
-                    ".featured-carousel-container {{ background-color: rgba({}, {}, {}, 0.15); border: none; }}",
-                    r, g, b
-                )
-            } else {
-                ".featured-carousel-container { background-color: @card_bg_color; border: none; }".to_string()
-            };
-            provider.load_from_string(&css);
-            container.style_context().add_provider(&provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
         }
+
+        let css = if has_color {
+            format!(
+                ".featured-carousel-container {{ background-color: rgba({}, {}, {}, 0.15); border: none; }}",
+                r, g, b
+            )
+        } else {
+            ".featured-carousel-container { background-color: var(--card-bg-color); border: none; }".to_string()
+        };
+        self.carousel_css_provider.load_from_string(&css);
     }
 }
 
@@ -1594,7 +1589,7 @@ impl SimpleComponent for DiscoverView {
                 }
             });
 
-        let mut model = DiscoverView {
+        let model = DiscoverView {
             search_query: String::new(),
             search_generation: 0,
             loading: false,
@@ -1616,7 +1611,7 @@ impl SimpleComponent for DiscoverView {
             icon_cache: HashMap::new(),
             screenshot_cache: HashMap::new(),
             color_cache: HashMap::new(),
-            carousel_container: None,
+            carousel_css_provider: gtk::CssProvider::new(),
 
             version_dialog,
             description_dialog,
@@ -1629,7 +1624,11 @@ impl SimpleComponent for DiscoverView {
         let screenshot_carousel = model.screenshot_cards.widget();
 
         let widgets = view_output!();
-        model.carousel_container = Some(widgets.carousel_container.clone());
+        #[allow(deprecated)]
+        widgets.carousel_container.style_context().add_provider(
+            &model.carousel_css_provider,
+            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
 
         // Trigger loading of popular modpacks on startup
         sender.input(DiscoverInput::LoadPopular);
